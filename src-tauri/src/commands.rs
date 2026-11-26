@@ -21,6 +21,29 @@ pub(crate) struct MorphCacheState(pub(crate) Mutex<HashMap<String, Vec<MorphToke
 
 pub(crate) struct DeconjRulesState(pub(crate) Deconjugator);
 
+#[derive(serde::Serialize)]
+pub(crate) struct EntryDisplayTags {
+    id: u32,
+    freq_rank: u32,
+    kana_only: bool,
+}
+
+#[tauri::command]
+pub(crate) fn entry_display_tags(
+    dict_state: tauri::State<DictState>,
+    ids: Vec<u32>,
+) -> Vec<EntryDisplayTags> {
+    ids.into_iter()
+        .filter_map(|id| {
+            dict_state.0.by_id.get(&id).map(|entry| EntryDisplayTags {
+                id,
+                freq_rank: entry.freq_rank,
+                kana_only: entry.kana_only,
+            })
+        })
+        .collect()
+}
+
 
 fn tokenize_tokens(tokenizer_mutex: &Mutex<Tokenizer>, text: &str) -> Vec<MorphToken> {
     let tokenizer = tokenizer_mutex.lock().unwrap();

@@ -168,6 +168,7 @@ pub fn run() {
             commands::scan_sentence,
             commands::lookup_at_position,
             commands::lookup_exact,
+            commands::entry_display_tags,
             get_settings, save_settings,
             commands::export_database,
             commands::import_database,

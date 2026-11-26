@@ -3,7 +3,7 @@
     import { onMount } from 'svelte';
     import { getWords, getMediaTagColors, getSentencesForWord, getAllSentences, updateSentenceTranslation, getLookupCounts, updateWordStatus, mineWordWithTags, deleteSentence, deleteWord, updateWordNotes, getReviewPool, getSentenceReviewPool, parseDefinitions, clearDictionaryData, getDictionaryWordCount } from '$lib/dictionary.js';
     import { getFrequentUnknownWords, getMediaTagsForWordIds, getMediaIdsForWordIds, dismissUnknownWords } from '$lib/lookupEvents.js';
-    import { lookupAtPosition } from '$lib/lookup.js';
+    import { getEntryDisplayTags, lookupAtPosition } from '$lib/lookup.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import { distributeFurigana } from '$lib/furigana.js';
     import { getDb } from '$lib/db';
@@ -20,6 +20,7 @@
     import CustomReviewModal from '$lib/components/CustomReviewModal.svelte';
     import WordImportModal from '$lib/components/WordImportModal.svelte';
     import WordImageButton from '$lib/components/WordImageButton.svelte';
+    import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
     import Toast from '$lib/components/Toast.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
 
@@ -169,8 +170,13 @@
             getWords({ mediaId }),
             getLookupCounts({ mediaId }),
         ]);
+        const entryTags = await getEntryDisplayTags(wordRows.map((word) => word.id));
         if (dictRequestId !== my) return;
-        words = wordRows;
+        const tagsById = Object.fromEntries(entryTags.map((entry) => [entry.id, entry]));
+        words = wordRows.map((word) => ({
+            ...word,
+            ...(tagsById[word.id] ?? {}),
+        }));
         lookupCounts = counts;
     }
 
@@ -881,7 +887,11 @@
                                 }}
                             />
                         </div>
+
                         <div class="word-meta">
+                            <div class="entry-freq">
+                                <EntryFrequencyTags entry={word} />
+                            </div>
                             {#if word.tags}
                                 {#each word.tags.split(',') as tag}
                                     <span
@@ -1063,6 +1073,9 @@
                             {(item.entry.definitions ?? []).join('; ')}
                         </div>
                         <div class="word-meta">
+                            <div class="entry-freq">
+                                <EntryFrequencyTags entry={item.entry} />
+                            </div>
                             {#each item.tags as tag}
                                 <span
                                     class="tag-pill"
@@ -1817,6 +1830,10 @@
         align-items: center;
         gap: 0.5rem;
         flex-wrap: wrap;
+    }
+
+    .word-meta > .entry-freq {
+        margin-top: 0;
     }
 
     .tag-pill {

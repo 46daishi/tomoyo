@@ -18,6 +18,10 @@ export async function lookupAtPosition(text, position, skip = 0) {
     return await invoke('lookup_at_position', { text, position, skip });
 }
 
+export async function getEntryDisplayTags(ids) {
+    return await invoke('entry_display_tags', { ids });
+}
+
 /**
  * Looks up an exact substring (the sentence window's "Look up selected"):
  * `text[start..end]` (character indices) resolves as its own span, with

@@ -6,9 +6,9 @@
     import { statusLevelColor, resolveStatusLevels } from '$lib/constants';
     import { getKnownWordsMap, updateWordStatus, getWordImages } from '$lib/dictionary.js';
     import { distributeFurigana } from '$lib/furigana.js';
-    import { frequencyTier, frequencyRank } from '$lib/frequency.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import WordImageButton from '$lib/components/WordImageButton.svelte';
+    import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
 
     let { tooltipSpan, settings, tooltipX = null, tooltipY = null, tooltipMaxHeight = null, onMouseLeave, onMine, mineStatuses = {}, onStatusChanged, themeStyle = '' } = $props();
     
@@ -202,26 +202,9 @@
                                                     >{entry.spellings[0] ?? entry.readings[0]}</span>
                                                 {/if}
                                             </span>
-                                            {@const freqTier = frequencyTier(entry)}
-                                            {@const freqRank = frequencyRank(entry)}
-                                            {@const freqLabel = freqTier === 'common' ? 'Common' : freqTier === 'uncommon' ? 'Uncommon' : 'Rare'}
-                                            {@const freqTitle = freqTier === 'common'
-                                                ? 'Common in visual novels (top 20k of the Jiten VN list)'
-                                                : freqTier === 'uncommon'
-                                                    ? 'Less common in visual novels (rank 20k–60k)'
-                                                    : 'Rare or unlisted in visual novels'}
                                             <div class="entry-meta">
                                                 <div class="entry-freq">
-                                                    <span
-                                                        class="freq-tag freq-tier-{freqTier}"
-                                                        title={freqTitle}
-                                                    >{freqLabel}{#if freqRank !== null}<span class="freq-num">#{freqRank.toLocaleString('en-US')}</span>{/if}</span>
-                                                    {#if entry.kana_only}
-                                                        <span
-                                                            class="freq-tag freq-uk"
-                                                            title="Usually written using kana alone"
-                                                        >UK</span>
-                                                    {/if}
+                                                    <EntryFrequencyTags {entry} />
                                                 </div>
                                                 <div class="entry-pos">{formatPosTags(entry.pos)}</div>
                                             </div>
