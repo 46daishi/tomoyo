@@ -5,7 +5,7 @@
     import { startWebsocketListener, stopWebsocketListener } from '$lib/websocketListener.js';
     import { logLookupEvent } from '$lib/lookupEvents.js';
     import { mineWord, getWordsMineStatuses, getKnownWordsMap, updateWordStatus } from '$lib/dictionary.js';
-    import { onMount } from 'svelte';
+    import { onMount, tick } from 'svelte';
     
     import LookupTooltip from '$lib/components/LookupTooltip.svelte';
     import Toast from './Toast.svelte';
@@ -55,6 +55,7 @@
     let tooltipX = $state(0);
     let tooltipY = $state(0);
     let tooltipMaxHeight = $state(300);
+    let tooltipPositionRequestId = 0;
     let hotkeyHeld = $state(false);
 
     let cycleSkip = 0;
@@ -163,11 +164,50 @@
         return { x, y, maxHeight };
     }
 
+    /** @param {HTMLElement | null} charEl */
     function positionTooltipUnderChar(charEl) {
+        if (miniMode && charEl) {
+            const requestId = ++tooltipPositionRequestId;
+            const charRect = charEl.getBoundingClientRect();
+            const margin = 8;
+            const gap = 6;
+            const below = Math.max(0, window.innerHeight - charRect.bottom - gap - margin);
+            const above = Math.max(0, charRect.top - gap - margin);
+            const tooltipWidth = Math.min(560, window.innerWidth - margin * 2);
+
+            tooltipX = Math.max(
+                margin,
+                Math.min(charRect.left, window.innerWidth - tooltipWidth - margin)
+            );
+            tooltipY = charRect.bottom + gap;
+            tooltipMaxHeight = Math.max(0, Math.max(below, above));
+
+            void positionMiniTooltip(charRect, requestId, below, above, margin, gap);
+            return;
+        }
         const coords = calculateTooltipCoords(charEl);
         tooltipX = coords.x;
         tooltipY = coords.y;
         tooltipMaxHeight = coords.maxHeight;
+    }
+
+    /** @param {DOMRect} charRect @param {number} requestId @param {number} below @param {number} above @param {number} margin @param {number} gap */
+    async function positionMiniTooltip(charRect, requestId, below, above, margin, gap) {
+        await tick();
+        if (requestId !== tooltipPositionRequestId || !tooltipVisible || !miniMode) return;
+
+        const tooltip = sentenceWindowEl?.querySelector('.lookup-tooltip');
+        if (!tooltip) return;
+
+        const tooltipRect = tooltip.getBoundingClientRect();
+        const useBelow = below >= above;
+        tooltipX = Math.max(
+            margin,
+            Math.min(charRect.left, window.innerWidth - tooltipRect.width - margin)
+        );
+        tooltipY = useBelow
+            ? charRect.bottom + gap
+            : charRect.top - tooltipRect.height - gap;
     }
 
     async function refreshMineStatuses(span) {

@@ -635,8 +635,11 @@ body.mini-mode .logo
 }
 
 body.mini-mode .lookup-tooltip {
-    min-width: clamp(280px, 85vw, 480px);
-    max-width: clamp(340px, 92vw, 560px);
+    position: fixed;
+    box-sizing: border-box;
+    width: min(560px, calc(100vw - 16px));
+    min-width: 0;
+    max-width: min(560px, calc(100vw - 16px));
     padding: clamp(0.4rem, 2vh, 0.75rem) clamp(0.5rem, 3vw, 1rem);
 }
 
