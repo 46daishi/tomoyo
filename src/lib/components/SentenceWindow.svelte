@@ -438,6 +438,8 @@
             reading: entry.readings[0] ?? '',
             definitions: entry.definitions,
             wordType: entry.pos.join(', '),
+            freqRank: entry.freq_rank ?? null,
+            kanaOnly: entry.kana_only ?? false,
             sentenceText: displayedText,
             highlightStart: span.start,
             highlightEnd: span.end,

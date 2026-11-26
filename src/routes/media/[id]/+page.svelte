@@ -352,6 +352,18 @@
     size="small" 
     onAction={() => goto(`/dictionary?media=${mediaId}`)}
   />
+  <ActionButton 
+    icon={ICONS.magnify} 
+    variant="secondary" 
+    size="small" 
+    onAction={() => goto(`/lookup`)}
+  />
+  <ActionButton 
+    icon={ICONS.book_open} 
+    variant="secondary" 
+    size="small" 
+    onAction={() => goto(`/review?media=${mediaId}`)}
+  />
   <ActionButton
     icon={ICONS.history}
     variant="secondary"

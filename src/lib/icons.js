@@ -62,4 +62,5 @@ export const ICONS = {
   text: "\udb82\udda8",
   heart: "\u2665",
   close: "\uf00d",
+  cards: "\udb81\ude38",
 };

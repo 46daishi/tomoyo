@@ -96,6 +96,8 @@
                 definitions: entry.definitions ?? [],
                 wordType: (entry.pos ?? []).join(', '),
                 mediaIds: [],
+                freqRank: entry.freq_rank ?? null,
+                kanaOnly: entry.kana_only ?? false,
             });
             await updateWordStatus({ wordId, status });
             minedIds.add(entry.id);

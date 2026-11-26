@@ -1,9 +1,9 @@
 <script>
     import { page } from '$app/state';
     import { onMount } from 'svelte';
-    import { getWords, getMediaTagColors, getSentencesForWord, getAllSentences, updateSentenceTranslation, getLookupCounts, updateWordStatus, mineWordWithTags, deleteSentence, deleteWord, updateWordNotes, getReviewPool, getSentenceReviewPool, parseDefinitions, clearDictionaryData, getDictionaryWordCount } from '$lib/dictionary.js';
+    import { getWords, getMediaTagColors, getSentencesForWord, getAllSentences, updateSentenceTranslation, getLookupCounts, updateWordStatus, mineWordWithTags, deleteSentence, deleteWord, updateWordNotes, getReviewPool, getSentenceReviewPool, parseDefinitions, clearDictionaryData, getDictionaryWordCount, getKnownWordsMap, getWordImages } from '$lib/dictionary.js';
     import { getFrequentUnknownWords, getMediaTagsForWordIds, getMediaIdsForWordIds, dismissUnknownWords } from '$lib/lookupEvents.js';
-    import { getEntryDisplayTags, lookupAtPosition } from '$lib/lookup.js';
+    import { getEntryDisplayTags, lookupAtPosition, searchDictionary } from '$lib/lookup.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import { distributeFurigana } from '$lib/furigana.js';
     import { getDb } from '$lib/db';
@@ -24,7 +24,7 @@
     import Toast from '$lib/components/Toast.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
 
-    const TABS = ['words', 'sentences', 'names', 'frequent', 'review'];
+    const TABS = ['words', 'sentences', 'names', 'frequent'];
 
     afterNavigate(() => {
         const tabParam = page.url.searchParams.get('tab');
@@ -60,9 +60,10 @@
     // queries are single GROUP BYs, the DOM was the bottleneck. Sentence
     // cards are much heavier (full text + translation inputs), so they page
     // smaller.
-    const WORDS_PAGE_SIZE = 500;
+    const WORDS_PAGE_SIZE = 100;
     const SENTENCES_PAGE_SIZE = 100;
     const NAMES_PAGE_SIZE = 500;
+    const LOOKUP_RESULT_LIMIT = 100;
     let wordsPage = $state(1);
     let sentencesPage = $state(1);
     let namesPage = $state(1);
@@ -73,6 +74,18 @@
     let frequentLimit = $state(10);
 
     let names = $state(/** @type {Array<Record<string, any>>} */ ([]));
+
+    // Lookup tab: dictionary-wide search, independent of the mined-word
+    // filters used by the other tabs.
+    let lookupQuery = $state('');
+    let lookupResults = $state(/** @type {Array<Record<string, any>>} */ ([]));
+    let lookupLoading = $state(false);
+    let lookupSearched = $state(false);
+    let lookupKnownWords = $state(new Map());
+    let lookupWordImages = $state(/** @type {Record<number, string | null>} */ ({}));
+    let lookupStatusMenu = $state(/** @type {{ x: number, y: number, wordId: number, current: number } | null} */ (null));
+    let lookupRequestId = 0;
+    let lookupDebounceTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
 
     let showCustomReviewModal = $state(false);
     let showImportModal = $state(false);
@@ -175,6 +188,7 @@
         const tagsById = Object.fromEntries(entryTags.map((entry) => [entry.id, entry]));
         words = wordRows.map((word) => ({
             ...word,
+            definitions: parseDefinitions(word.definitions),
             ...(tagsById[word.id] ?? {}),
         }));
         lookupCounts = counts;
@@ -278,11 +292,95 @@
             reading: entry.readings[0] ?? '',
             definitions: entry.definitions,
             wordType: entry.pos.join(', '),
-            mediaIds: mediaIds
+            mediaIds: mediaIds,
+            freqRank: entry.freq_rank ?? null,
+            kanaOnly: entry.kana_only ?? false,
         });
     
         await loadWords();
         await loadFrequentWords();
+    }
+
+    /** Focus the lookup search field when its tab is opened. */
+    function autofocus(node) {
+        queueMicrotask(() => node.focus());
+    }
+
+    async function loadLookupKnownWords() {
+        lookupKnownWords = await getKnownWordsMap();
+    }
+
+    async function loadLookupImages(entries, requestId = null) {
+        const ids = entries.map((entry) => entry.id);
+        if (ids.length === 0) {
+            lookupWordImages = {};
+            return;
+        }
+        try {
+            const images = await getWordImages(ids);
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupWordImages = images;
+        } catch {
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupWordImages = {};
+        }
+    }
+
+    function lookupMineButtonState(entryId) {
+        return lookupKnownWords.has(entryId)
+            ? { variant: 'secondary', disabled: false }
+            : { variant: 'primary', disabled: false };
+    }
+
+    async function mineLookupEntry(entry, spelling) {
+        const label = spelling ?? entry.spellings[0] ?? entry.readings[0] ?? '';
+        await mineWordWithTags({
+            dictId: entry.id,
+            spelling: label,
+            reading: entry.readings[0] ?? '',
+            definitions: entry.definitions,
+            wordType: entry.pos.join(', '),
+            mediaIds: mediaFilter ? [mediaFilter] : [],
+            freqRank: entry.freq_rank ?? null,
+            kanaOnly: entry.kana_only ?? false,
+        });
+
+        lookupKnownWords = await getKnownWordsMap();
+        await loadWords();
+        await loadLookupImages(lookupResults);
+
+        const reading = entry.readings[0];
+        showToast(reading && reading !== label ? `Mined ${label} (${reading})` : `Mined ${label}`);
+    }
+
+    function openLookupStatusMenu(entry, event) {
+        if (!lookupKnownWords.has(entry.id)) return;
+        if (lookupStatusMenu?.wordId === entry.id) {
+            lookupStatusMenu = null;
+            return;
+        }
+        const rect = event.currentTarget.getBoundingClientRect();
+        lookupStatusMenu = {
+            x: rect.right + 8,
+            y: rect.top,
+            wordId: entry.id,
+            current: lookupKnownWords.get(entry.id),
+        };
+    }
+
+    function closeLookupStatusMenu() {
+        lookupStatusMenu = null;
+    }
+
+    async function selectLookupStatus(status) {
+        if (!lookupStatusMenu) return;
+        const wordId = lookupStatusMenu.wordId;
+        await updateWordStatus({ wordId, status });
+        const next = new Map(lookupKnownWords);
+        next.set(wordId, status);
+        lookupKnownWords = next;
+        lookupStatusMenu = null;
+        await loadWords();
     }
 
     async function dismissFrequentWord(item) {
@@ -326,6 +424,57 @@
         if (activeTab === 'frequent') {
             loadFrequentWords();
         }
+    });
+
+    $effect(() => {
+        if (activeTab === 'lookup') {
+            loadLookupKnownWords();
+        }
+    });
+
+    // Debounced dictionary-wide search. The request id invalidates results
+    // from an older query that resolves after a newer one.
+    $effect(() => {
+        const query = lookupQuery;
+        const tab = activeTab;
+        const requestId = ++lookupRequestId;
+
+        if (lookupDebounceTimer) {
+            clearTimeout(lookupDebounceTimer);
+            lookupDebounceTimer = null;
+        }
+
+        if (tab !== 'lookup' || !query.trim()) {
+            lookupResults = [];
+            lookupSearched = false;
+            lookupLoading = false;
+            lookupWordImages = {};
+            lookupStatusMenu = null;
+            return;
+        }
+
+        lookupLoading = true;
+        lookupDebounceTimer = setTimeout(async () => {
+            try {
+                const results = await searchDictionary(query.trim(), LOOKUP_RESULT_LIMIT);
+                if (requestId !== lookupRequestId) return;
+                lookupResults = results;
+                lookupSearched = true;
+                lookupStatusMenu = null;
+                await loadLookupImages(results, requestId);
+            } finally {
+                if (requestId === lookupRequestId) {
+                    lookupLoading = false;
+                }
+            }
+        }, 200);
+
+        return () => {
+            if (lookupDebounceTimer) {
+                clearTimeout(lookupDebounceTimer);
+                lookupDebounceTimer = null;
+            }
+        };
     });
 
     onMount(async () => {
@@ -419,8 +568,8 @@
                 searchQuery.trim()
                     ? w.spelling.includes(searchQuery) ||
                       w.reading.includes(searchQuery) ||
-                      parseDefinitions(w.definitions).some((d) =>
-                          d.toLowerCase().includes(searchQuery.toLowerCase())
+                      (w.definitions ?? []).some((d) =>
+                          String(d).toLowerCase().includes(searchQuery.toLowerCase())
                       )
                     : true
             )
@@ -770,14 +919,6 @@
                 Frequently looked up
             </button>
         {/if}
-        <button
-            type="button"
-            class="tab-btn"
-            class:active={activeTab === 'review'}
-            onclick={() => (activeTab = 'review')}
-        >
-            Review
-        </button>
         {#if activeTab === 'words'}
             <button type="button" class="tab-btn import-btn" onclick={() => (showImportModal = true)}>
                 Import
@@ -854,9 +995,9 @@
                                 onSaved={(path) => (word.image_path = path)}
                             />
                             {#if viewMode === 'list' || !furigana.some((s) => s.reading)}
-                                <span class="word-spelling">{word.spelling}</span>
+                                <span class="word-spelling" title={word.spelling}>{word.spelling}</span>
                                 {#if word.reading && word.reading !== word.spelling}
-                                    <span class="word-reading">{word.reading}</span>
+                                    <span class="word-reading" title={word.reading}>{word.reading}</span>
                                 {/if}
                             {:else}
                                 <span class="word-spelling">{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
@@ -1190,171 +1331,6 @@
                 </div>
             {/if}
         {/if}
-    {:else if activeTab === 'review'}
-        <div class="review-tab">
-            <!-- Quick Start Action Cards -->
-            <div class="review-actions-grid">
-                <button type="button" class="word-card review-action-card" onclick={() => startReview('word')}>
-                    <div class="action-icon-wrap" style="--accent-color: {STAT_COLORS.wordCount}">
-                        <span class="action-icon">{@html ICONS.book}</span>
-                    </div>
-                    <div class="action-details">
-                        <span class="action-title">Word Review</span>
-                        <span class="action-sub">Review words in dictionary</span>
-                    </div>
-                </button>
-
-                <button type="button" class="word-card review-action-card" onclick={() => startReview('sentence')}>
-                    <div class="action-icon-wrap" style="--accent-color: {STAT_COLORS.sentenceCount}">
-                        <span class="action-icon">{@html ICONS.translate}</span>
-                    </div>
-                    <div class="action-details">
-                        <span class="action-title">Sentence Review</span>
-                        <span class="action-sub">Review full sentences</span>
-                    </div>
-                </button>
-
-                <button type="button" class="word-card review-action-card" onclick={() => (showCustomReviewModal = true)}>
-                    <div class="action-icon-wrap" style="--accent-color: {STAT_COLORS.lastReview}">
-                        <span class="action-icon">{@html ICONS.settings}</span>
-                    </div>
-                    <div class="action-details">
-                        <span class="action-title">Custom Review</span>
-                        <span class="action-sub">Override default review settings</span>
-                    </div>
-                </button>
-            </div>
-
-            <!-- Section Heading -->
-            <h2 class="review-stats-heading">
-                {mediaFilter
-                    ? `Review stats for ${mediaOptions.find((m) => m.value === String(mediaFilter))?.label ?? 'this media'}`
-                    : 'Review stats for all media'}
-            </h2>
-
-            <!-- Combined & Simplified Streak + Last Review Card -->
-            <div class="word-card streak-review-card">
-                <div class="streak-stat">
-                    <span class="stat-icon fire-icon">{@html ICONS.fire}</span>
-                    <div class="stat-info">
-                        <span class="stat-value">{reviewStats.currentStreak} <span class="stat-unit">日</span></span>
-                        <span class="stat-label">Current Streak</span>
-                    </div>
-                </div>
-
-                <div class="stat-divider"></div>
-
-                <div class="streak-stat">
-                    <span class="stat-icon fire-icon-longest">{@html ICONS.trophy}</span>
-                    <div class="stat-info">
-                        <span class="stat-value">{reviewStats.longestStreak} <span class="stat-unit">日</span></span>
-                        <span class="stat-label">Longest Streak</span>
-                    </div>
-                </div>
-
-                <div class="stat-divider"></div>
-
-                <div class="streak-stat">
-                    <span class="stat-icon calendar-icon">{@html ICONS.calendar ?? ICONS.book}</span>
-                    <div class="stat-info">
-                        <span class="stat-value">{formatReviewDate(reviewStats.lastReviewDate)}</span>
-                        <span class="stat-label">Last Reviewed</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Stats Overview Grid: Visual Distribution & Metric Cards -->
-            <div class="stats-overview-grid">
-                <!-- Visual Breakdown Bars -->
-                <div class="word-card breakdown-panel">
-                    <h3 class="panel-title">Review Breakdown</h3>
-
-                    <div class="dist-group">
-                        <div class="dist-meta">
-                            <span class="dist-name">Total Reviews ({reviewTotals.totalReviews})</span>
-                            <span class="dist-legend">
-                                <span class="legend-dot word"></span> Words ({Math.round(reviewTotals.wordReviewPct)}%)
-                                <span class="legend-dot sentence"></span> Sentences ({Math.round(reviewTotals.sentenceReviewPct)}%)
-                            </span>
-                        </div>
-                        <div class="dist-bar-track">
-                            <div class="dist-bar-fill word-fill" style="width: {reviewTotals.wordReviewPct}%"></div>
-                            <div class="dist-bar-fill sentence-fill" style="width: {reviewTotals.sentenceReviewPct}%"></div>
-                        </div>
-                    </div>
-
-                    <div class="dist-group">
-                        <div class="dist-meta">
-                            <span class="dist-name">Time Spent ({formatDuration(reviewTotals.totalTime)})</span>
-                            <span class="dist-legend">
-                                <span class="legend-dot word"></span> Words ({Math.round(reviewTotals.wordTimePct)}%)
-                                <span class="legend-dot sentence"></span> Sentences ({Math.round(reviewTotals.sentenceTimePct)}%)
-                            </span>
-                        </div>
-                        <div class="dist-bar-track">
-                            <div class="dist-bar-fill word-fill" style="width: {reviewTotals.wordTimePct}%"></div>
-                            <div class="dist-bar-fill sentence-fill" style="width: {reviewTotals.sentenceTimePct}%"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Metrics Grid -->
-                <div class="metrics-quad-grid">
-                    <div class="word-card metric-card">
-                        <div class="metric-icon-box" style="--icon-color: {STAT_COLORS.wordCount}">
-                            {@html ICONS.book}
-                        </div>
-                        <div class="metric-body">
-                            <span class="metric-value">{reviewStats.wordReviewCount}</span>
-                            <span class="metric-label">Words Reviewed</span>
-                        </div>
-                    </div>
-
-                    <div class="word-card metric-card">
-                        <div class="metric-icon-box" style="--icon-color: {STAT_COLORS.sentenceCount}">
-                            {@html ICONS.translate}
-                        </div>
-                        <div class="metric-body">
-                            <span class="metric-value">{reviewStats.sentenceReviewCount}</span>
-                            <span class="metric-label">Sentences Reviewed</span>
-                        </div>
-                    </div>
-
-                    <div class="word-card metric-card">
-                        <div class="metric-icon-box" style="--icon-color: {STAT_COLORS.wordTime}">
-                            {@html ICONS.hourglass ?? ICONS.stats}
-                        </div>
-                        <div class="metric-body">
-                            <span class="metric-value">{formatDuration(reviewStats.wordTimeSeconds)}</span>
-                            <span class="metric-label">Time on Words</span>
-                        </div>
-                    </div>
-
-                    <div class="word-card metric-card">
-                        <div class="metric-icon-box" style="--icon-color: {STAT_COLORS.sentenceTime}">
-                            {@html ICONS.hourglass ?? ICONS.stats}
-                        </div>
-                        <div class="metric-body">
-                            <span class="metric-value">{formatDuration(reviewStats.sentenceTimeSeconds)}</span>
-                            <span class="metric-label">Time on Sentences</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="word-card breakdown-panel">
-                <h3 class="panel-title">Review Activity</h3>
-                <div class="review-heatmap-section">
-                    <HeatMap
-                        data={reviewActivity}
-                        primaryColor="var(--theme-primary, #36b7bd)"
-                        weeks={HEATMAP_WEEKS}
-                        formatValue={(count) => `${count} review${count === 1 ? '' : 's'}`}
-                    />
-                </div>
-            </div>
-            <CustomReviewModal bind:show={showCustomReviewModal} {mediaFilter} {settings} onEmptyPool={showToast} />
-            <Toast message={toastMessage} />
-        </div>
         {/if}
     </div>
     <WordImportModal bind:show={showImportModal} onImported={handleImportDone} />
@@ -2189,6 +2165,85 @@
     .notes-input::placeholder {
         color: var(--theme-textSecondary, #b3b3b3);
         opacity: 0.6;
+    }
+
+    /* ==========================================================================
+       LOOKUP TAB STYLES
+       ========================================================================== */
+
+    .lookup-tab {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        max-width: 1200px;
+        padding-bottom: 2rem;
+    }
+
+    .lookup-search-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .lookup-search-field {
+        position: relative;
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .lookup-search-icon {
+        font-family: "Symbols Nerd Font";
+        position: absolute;
+        left: 0.9rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 1rem;
+        height: 1rem;
+        color: var(--theme-textSecondary, #b3b3b3);
+        pointer-events: none;
+    }
+
+    .lookup-search-icon :global(svg) {
+        width: 100%;
+        height: 100%;
+    }
+
+    .lookup-search-input {
+        width: 100%;
+        padding-left: 2.6rem;
+        font-size: 1rem;
+    }
+
+    .lookup-count {
+        margin: 0;
+        font-size: 0.82rem;
+        color: var(--theme-textSecondary, #b3b3b3);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .lookup-card {
+        padding-right: 1.25rem;
+    }
+
+    .lookup-card .word-main {
+        flex-wrap: wrap;
+    }
+
+    .lookup-mine {
+        margin-left: auto;
+    }
+
+    /* Keep the headword row visually tied to the tooltip: the reading
+       chips sit under the spelling, while POS/frequency stay compact. */
+    .lookup-card .entry-meta {
+        margin-top: 0.45rem;
+    }
+
+    .lookup-card .word-definitions {
+        line-height: 1.6;
     }
 
     /* ==========================================================================

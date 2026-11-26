@@ -6,9 +6,9 @@ use crate::lookup::lookup_candidate;
 use crate::spans::lookup_from_position;
 use crate::deconjugate::Deconjugator;
 use crate::index::{find_containing, DictState};
-use crate::types::{MatchSpan, MorphToken, TokenOut};
+use crate::types::{DictEntry, MatchSpan, MorphToken, TokenOut};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::Manager;
 use vibrato::Tokenizer;
 
@@ -180,6 +180,18 @@ pub(crate) fn lookup_exact(
     })
 }
 
+/// Searches the whole JMdict (not just the mined dictionary) for the
+/// Lookup tab. Returns matching entries ranked by match quality and
+/// commonness; the frontend renders them like the hover tooltip.
+#[tauri::command]
+pub(crate) fn search_dictionary(
+    dict_state: tauri::State<DictState>,
+    query: String,
+    limit: usize,
+) -> Vec<Arc<DictEntry>> {
+    dict_state.0.search(&query, limit.min(200))
+}
+
 /// Morphological tokens for a whole sentence (with char offsets), for
 /// frontend consumers that need grammar-aware segmentation.
 #[tauri::command]
@@ -189,6 +201,37 @@ pub(crate) fn tokenize_sentence(
     text: String,
 ) -> Vec<MorphToken> {
     tokenize_cached(&morph_cache.0, &tokenizer_state.0, &text)
+}
+
+/// Shared implementation for scanning a single sentence.
+fn scan_one(
+    dict_index: &crate::index::DictionaryIndex,
+    decon: &crate::deconjugate::Deconjugator,
+    morph_cache: &Mutex<HashMap<String, Vec<MorphToken>>>,
+    tokenizer: &Mutex<vibrato::Tokenizer>,
+    text: &str,
+) -> Vec<MatchSpan> {
+    let tokens = tokenize_cached(morph_cache, tokenizer, text);
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans = Vec::new();
+    let mut pos = 0usize;
+    while pos < chars.len() {
+        if let Some(span) = lookup_from_position(text, pos, 0, dict_index, decon, &tokens) {
+            if !span.entries.is_empty() {
+                let end = span.end;
+                spans.push(span);
+                pos = end.max(pos + 1);
+                continue;
+            }
+        }
+        let next = tokens
+            .iter()
+            .find(|t| t.start <= pos && pos < t.end)
+            .or_else(|| tokens.iter().find(|t| t.start >= pos))
+            .map(|t| t.end);
+        pos = next.map(|e| e.max(pos + 1)).unwrap_or(pos + 1);
+    }
+    spans
 }
 
 /// Scans a whole sentence into dictionary/deconjugation spans in one IPC
@@ -202,30 +245,89 @@ pub(crate) fn scan_sentence(
     tokenizer_state: tauri::State<TokenizerState>,
     text: String,
 ) -> Vec<MatchSpan> {
-    let tokens = tokenize_cached(&morph_cache.0, &tokenizer_state.0, &text);
-    let chars: Vec<char> = text.chars().collect();
-    let mut spans = Vec::new();
-    let mut pos = 0usize;
-    while pos < chars.len() {
-        if let Some(span) = lookup_from_position(&text, pos, 0, &dict_state.0, &decon_state.0, &tokens) {
-            if !span.entries.is_empty() {
-                let end = span.end;
-                spans.push(span);
-                pos = end.max(pos + 1);
-                continue;
+    scan_one(
+        &dict_state.0,
+        &decon_state.0,
+        &morph_cache.0,
+        &tokenizer_state.0,
+        &text,
+    )
+}
+
+/// Batched variant: scans many sentences in a single IPC round-trip so
+/// callers (e.g. vocabulary coverage) don't pay per-sentence overhead.
+#[tauri::command]
+pub(crate) fn scan_sentences(
+    dict_state: tauri::State<DictState>,
+    decon_state: tauri::State<DeconjRulesState>,
+    morph_cache: tauri::State<MorphCacheState>,
+    tokenizer_state: tauri::State<TokenizerState>,
+    texts: Vec<String>,
+) -> Vec<Vec<MatchSpan>> {
+    texts
+        .iter()
+        .map(|t| {
+            scan_one(
+                &dict_state.0,
+                &decon_state.0,
+                &morph_cache.0,
+                &tokenizer_state.0,
+                t,
+            )
+        })
+        .collect()
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct CoverageToken {
+    pub surface: String,
+    pub entry_ids: Vec<u32>,
+}
+
+/// Lightweight, token-based scan used for vocabulary coverage. Avoids the
+/// expensive longest-match/deconjugation scan by looking up each token's
+/// surface and base form directly in the dictionary index. Orders of
+/// magnitude faster; accuracy is slightly lower for compounds but fine for
+/// an approximate coverage metric.
+#[tauri::command]
+pub(crate) fn coverage_scan(
+    dict_state: tauri::State<DictState>,
+    morph_cache: tauri::State<MorphCacheState>,
+    tokenizer_state: tauri::State<TokenizerState>,
+    texts: Vec<String>,
+) -> Vec<Vec<CoverageToken>> {
+    use std::collections::HashSet;
+    texts
+        .iter()
+        .map(|text| {
+            let tokens = tokenize_cached(&morph_cache.0, &tokenizer_state.0, text);
+            let mut out: Vec<CoverageToken> = Vec::new();
+            let mut seen_surfaces: HashSet<String> = HashSet::new();
+            for t in &tokens {
+                let mut ids: Vec<u32> = Vec::new();
+                let mut id_set: HashSet<u32> = HashSet::new();
+                for form in [t.base_form.as_str(), t.surface.as_str()] {
+                    if form.is_empty() {
+                        continue;
+                    }
+                    if let Some(entries) = dict_state.0.by_text.get(form) {
+                        for e in entries {
+                            if id_set.insert(e.id) {
+                                ids.push(e.id);
+                            }
+                        }
+                    }
+                }
+                if !ids.is_empty() && seen_surfaces.insert(t.surface.clone()) {
+                    out.push(CoverageToken {
+                        surface: t.surface.clone(),
+                        entry_ids: ids,
+                    });
+                }
             }
-        }
-        // No useful span at this position (punctuation, or a no-match
-        // placeholder) — jump to the end of the token covering `pos` so a
-        // skipped function word never leaves a dangling mid-token cursor.
-        let next = tokens
-            .iter()
-            .find(|t| t.start <= pos && pos < t.end)
-            .or_else(|| tokens.iter().find(|t| t.start >= pos))
-            .map(|t| t.end);
-        pos = next.map(|e| e.max(pos + 1)).unwrap_or(pos + 1);
-    }
-    spans
+            out
+        })
+        .collect()
 }
 
 #[tauri::command]

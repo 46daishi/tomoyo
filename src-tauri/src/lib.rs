@@ -144,6 +144,12 @@ pub fn run() {
             sql: include_str!("../migrations/0019_synopsis.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 20,
+            description: "word_freq_kana",
+            sql: include_str!("../migrations/0020_word_freq_kana.sql"),
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -166,8 +172,11 @@ pub fn run() {
             commands::tokenize_text,
             commands::tokenize_sentence,
             commands::scan_sentence,
+            commands::scan_sentences,
+            commands::coverage_scan,
             commands::lookup_at_position,
             commands::lookup_exact,
+            commands::search_dictionary,
             commands::entry_display_tags,
             get_settings, save_settings,
             commands::export_database,

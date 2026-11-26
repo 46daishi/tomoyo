@@ -23,6 +23,16 @@ export async function getEntryDisplayTags(ids) {
 }
 
 /**
+ * Searches the whole JMdict by spelling, reading, or English definition.
+ * Returns entry objects shaped like `MatchSpan.entries`, ranked best-first.
+ *
+ * @param {string} query @param {number} [limit]
+ */
+export async function searchDictionary(query, limit = 100) {
+    return await invoke('search_dictionary', { query, limit });
+}
+
+/**
  * Looks up an exact substring (the sentence window's "Look up selected"):
  * `text[start..end]` (character indices) resolves as its own span, with
  * entries when the dictionary reaches it and none (but related entries)
@@ -50,12 +60,32 @@ export async function scanSentenceSpans(text) {
     return spans.map((s) => ({
         start: s.start,
         end: s.end,
+        surface: s.surface,
         // All dictionary entries this span resolves to (may be several
         // homophones). Kept alongside `wordId` (the top-ranked entry) so
         // callers can check whether *any* of them is mined/known.
         entryIds: (s.entries ?? []).map((e) => e.id),
         wordId: s.entries.length > 0 ? s.entries[0].id : null,
     }));
+}
+
+export async function scanSentencesSpans(texts) {
+    if (!texts || texts.length === 0) return [];
+    const result = await invoke('scan_sentences', { texts });
+    return result.map((spans) =>
+        (spans ?? []).map((s) => ({
+            start: s.start,
+            end: s.end,
+            surface: s.surface,
+            entryIds: (s.entries ?? []).map((e) => e.id),
+            wordId: s.entries.length > 0 ? s.entries[0].id : null,
+        }))
+    );
+}
+
+export async function coverageScan(texts) {
+    if (!texts || texts.length === 0) return [];
+    return await invoke('coverage_scan', { texts });
 }
 
 export async function findKnownWordSpans(text, knownWordsMap) {

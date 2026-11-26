@@ -4,6 +4,15 @@ use crate::types::DictEntry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+/// Result ranks for dictionary-wide search (lower is better): an exact
+/// spelling beats an exact reading, then prefix matches, then entries that
+/// merely contain the query, and finally English definition matches.
+const SEARCH_EXACT_SPELLING: u8 = 0;
+const SEARCH_EXACT_READING: u8 = 1;
+const SEARCH_PREFIX: u8 = 2;
+const SEARCH_CONTAINS: u8 = 3;
+const SEARCH_DEFINITION: u8 = 4;
+
 pub(crate) struct DictionaryIndex {
     pub(crate) by_text: HashMap<String, Vec<Arc<DictEntry>>>,
     pub(crate) by_id: HashMap<u32, Arc<DictEntry>>,
@@ -24,6 +33,69 @@ fn bigrams(text: &str) -> Vec<String> {
         return vec![chars.iter().collect()];
     }
     chars.windows(2).map(|w| w.iter().collect()).collect()
+}
+
+/// ASCII-only case-insensitive substring test for English definition search.
+fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+    let needle = needle.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    let haystack = haystack.as_bytes();
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    haystack
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+/// Best search rank for an entry's headwords. Latin forms are compared
+/// case-insensitively so queries like `dvd` still reach the `DVD` entry.
+fn form_search_rank(entry: &DictEntry, variants: &[String]) -> Option<u8> {
+    let mut best = u8::MAX;
+    let mut check = |form: &str, exact_rank: u8| {
+        for variant in variants {
+            if variant.is_empty() {
+                continue;
+            }
+            let (exact, prefix, contains) = if form.is_ascii() && variant.is_ascii() {
+                let form_lower = form.to_ascii_lowercase();
+                let variant_lower = variant.to_ascii_lowercase();
+                (
+                    form_lower == variant_lower,
+                    form_lower.starts_with(&variant_lower),
+                    form_lower.contains(&variant_lower),
+                )
+            } else {
+                (
+                    form == variant.as_str(),
+                    form.starts_with(variant.as_str()),
+                    form.contains(variant.as_str()),
+                )
+            };
+            if exact {
+                best = best.min(exact_rank);
+            } else if prefix {
+                best = best.min(SEARCH_PREFIX);
+            } else if contains {
+                best = best.min(SEARCH_CONTAINS);
+            }
+        }
+    };
+
+    for spelling in &entry.spellings {
+        for form in normalize::normalize_variants(spelling) {
+            check(&form, SEARCH_EXACT_SPELLING);
+        }
+    }
+    for reading in &entry.readings {
+        for form in normalize::normalize_variants(reading) {
+            check(&form, SEARCH_EXACT_READING);
+        }
+    }
+
+    (best != u8::MAX).then_some(best)
 }
 
 impl DictionaryIndex {
@@ -76,6 +148,97 @@ impl DictionaryIndex {
 
         Self { by_text, by_id, by_bigram }
     }
+
+    /// Entry ids whose spellings/readings may contain any of `variants`,
+    /// narrowed through the bigram postings. The actual `contains` check is
+    /// still the caller's job — postings only prove shared bigrams.
+    fn candidate_ids(&self, variants: &[String]) -> HashSet<u32> {
+        let mut candidate_ids: HashSet<u32> = HashSet::new();
+        for normalized in variants {
+            if normalized.is_empty() {
+                continue;
+            }
+            let grams = bigrams(normalized);
+
+            // Intersect posting lists, starting from the smallest to minimize work.
+            let mut posting_sets: Vec<&HashSet<u32>> = grams
+                .iter()
+                .filter_map(|g| self.by_bigram.get(g))
+                .collect();
+
+            if posting_sets.len() < grams.len() {
+                // at least one bigram in the query doesn't exist anywhere in the
+                // dictionary at all, so no entry can possibly contain the query
+                continue;
+            }
+
+            posting_sets.sort_by_key(|s| s.len());
+
+            let mut candidates: HashSet<u32> = posting_sets[0].clone();
+            for set in &posting_sets[1..] {
+                candidates.retain(|id| set.contains(id));
+            }
+            candidate_ids.extend(candidates);
+        }
+        candidate_ids
+    }
+
+    /// Searches the whole JMdict for `query`: headword spellings/readings
+    /// first (exact, then prefix, then substring), then English definitions.
+    /// Results are ranked by match quality and commonness so the most useful
+    /// entries come first, matching the lookup tooltip's presentation.
+    pub(crate) fn search(&self, query: &str, limit: usize) -> Vec<Arc<DictEntry>> {
+        let query = query.trim();
+        if query.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+
+        let variants = normalize::normalize_variants(query);
+        if variants.iter().all(|v| v.is_empty()) {
+            return Vec::new();
+        }
+
+        let definition_query = query.to_lowercase();
+        let search_definitions = definition_query.chars().any(|c| c.is_ascii_alphabetic());
+        let candidate_ids = self.candidate_ids(&variants);
+
+        let mut scored: Vec<(u8, Arc<DictEntry>)> = Vec::new();
+        let mut seen: HashSet<u32> = HashSet::new();
+        for id in candidate_ids {
+            if let Some(entry) = self.by_id.get(&id) {
+                if let Some(rank) = form_search_rank(entry, &variants) {
+                    scored.push((rank, Arc::clone(entry)));
+                    seen.insert(id);
+                }
+            }
+        }
+
+        if search_definitions {
+            for (id, entry) in &self.by_id {
+                if seen.contains(id) {
+                    continue;
+                }
+                if entry
+                    .definitions
+                    .iter()
+                    .any(|d| contains_ascii_case_insensitive(d, &definition_query))
+                {
+                    scored.push((SEARCH_DEFINITION, Arc::clone(entry)));
+                }
+            }
+        }
+
+        let rank_or_last = |e: &Arc<DictEntry>| if e.freq_rank == 0 { u32::MAX } else { e.freq_rank };
+        scored.sort_by(|(a_rank, a), (b_rank, b)| {
+            a_rank
+                .cmp(b_rank)
+                .then(priority_score(b).cmp(&priority_score(a)))
+                .then(rank_or_last(a).cmp(&rank_or_last(b)))
+                .then(a.id.cmp(&b.id))
+        });
+        scored.truncate(limit);
+        scored.into_iter().map(|(_, entry)| entry).collect()
+    }
 }
 
 pub(crate) fn find_containing(query: &str, index: &DictionaryIndex, limit: usize) -> Vec<Arc<DictEntry>> {
@@ -86,33 +249,7 @@ pub(crate) fn find_containing(query: &str, index: &DictionaryIndex, limit: usize
         return Vec::new();
     }
 
-    let mut candidate_ids: HashSet<u32> = HashSet::new();
-    for normalized in &variants {
-        if normalized.is_empty() {
-            continue;
-        }
-        let grams = bigrams(normalized);
-
-        // Intersect posting lists, starting from the smallest to minimize work.
-        let mut posting_sets: Vec<&HashSet<u32>> = grams
-            .iter()
-            .filter_map(|g| index.by_bigram.get(g))
-            .collect();
-
-        if posting_sets.len() < grams.len() {
-            // at least one bigram in the query doesn't exist anywhere in the
-            // dictionary at all, so no entry can possibly contain the query
-            continue;
-        }
-
-        posting_sets.sort_by_key(|s| s.len());
-
-        let mut candidates: HashSet<u32> = posting_sets[0].clone();
-        for set in &posting_sets[1..] {
-            candidates.retain(|id| set.contains(id));
-        }
-        candidate_ids.extend(candidates);
-    }
+    let candidate_ids = index.candidate_ids(&variants);
 
     let mut results: Vec<(Arc<DictEntry>, bool)> = Vec::new();
     for id in candidate_ids {

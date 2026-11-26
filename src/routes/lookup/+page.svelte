@@ -1,0 +1,477 @@
+<script>
+    import { onMount } from 'svelte';
+    import { getWords, getKnownWordsMap, getWordImages, updateWordStatus, mineWordWithTags, parseDefinitions } from '$lib/dictionary.js';
+    import { getEntryDisplayTags, searchDictionary } from '$lib/lookup.js';
+    import { formatPosTags } from '$lib/posLabels.js';
+    import { distributeFurigana } from '$lib/furigana.js';
+    import { loadSettings } from '$lib/settings';
+    import { ICONS } from '$lib/icons';
+    import { STATUS_LEVELS, statusLevelColor, resolveStatusLevels } from '$lib/constants';
+    import ActionButton from '$lib/components/ActionButton.svelte';
+    import SelectInput from '$lib/components/SelectInput.svelte';
+    import StatusMenu from '$lib/components/StatusMenu.svelte';
+    import WordImageButton from '$lib/components/WordImageButton.svelte';
+    import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
+    import Toast from '$lib/components/Toast.svelte';
+
+
+    let settings = $state(/** @type {Record<string, any> | null} */ (null));
+    let toastMessage = $state(null);
+
+    function showToast(message) {
+        toastMessage = message;
+        setTimeout(() => (toastMessage = null), 1800);
+    }
+
+    let lookupQuery = $state('');
+    let lookupResults = $state(/** @type {Array<Record<string, any>>} */ ([]));
+    let lookupLoading = $state(false);
+    let lookupSearched = $state(false);
+    let lookupKnownWords = $state(new Map());
+    let lookupWordImages = $state(/** @type {Record<number, string | null>} */ ({}));
+    let lookupStatusMenu = $state(/** @type {{ x: number, y: number, wordId: number, current: number } | null} */ (null));
+    let lookupRequestId = 0;
+    let lookupDebounceTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
+    const LOOKUP_RESULT_LIMIT = 100;
+
+    function autofocus(node) {
+        queueMicrotask(() => node.focus());
+    }
+
+    async function loadLookupKnownWords() {
+        lookupKnownWords = await getKnownWordsMap();
+    }
+
+    async function loadLookupImages(entries, requestId = null) {
+        const ids = entries.map((entry) => entry.id);
+        if (ids.length === 0) {
+            lookupWordImages = {};
+            return;
+        }
+        try {
+            const images = await getWordImages(ids);
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupWordImages = images;
+        } catch {
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupWordImages = {};
+        }
+    }
+
+    function lookupMineButtonState(entryId) {
+        return lookupKnownWords.has(entryId)
+            ? { variant: 'secondary', disabled: false }
+            : { variant: 'primary', disabled: false };
+    }
+
+    async function mineLookupEntry(entry, spelling) {
+        const label = spelling ?? entry.spellings[0] ?? entry.readings[0] ?? '';
+        await mineWordWithTags({
+            dictId: entry.id,
+            spelling: label,
+            reading: entry.readings[0] ?? '',
+            definitions: entry.definitions,
+            wordType: entry.pos.join(', '),
+            mediaIds: [],
+            freqRank: entry.freq_rank ?? null,
+            kanaOnly: entry.kana_only ?? false,
+        });
+
+        lookupKnownWords = await getKnownWordsMap();
+        await loadLookupImages(lookupResults);
+
+        const reading = entry.readings[0];
+        showToast(reading && reading !== label ? `Mined ${label} (${reading})` : `Mined ${label}`);
+    }
+
+    function openLookupStatusMenu(entry, event) {
+        if (!lookupKnownWords.has(entry.id)) return;
+        if (lookupStatusMenu?.wordId === entry.id) {
+            lookupStatusMenu = null;
+            return;
+        }
+        const rect = event.currentTarget.getBoundingClientRect();
+        lookupStatusMenu = {
+            x: rect.right + 8,
+            y: rect.top,
+            wordId: entry.id,
+            current: lookupKnownWords.get(entry.id),
+        };
+    }
+
+    function closeLookupStatusMenu() {
+        lookupStatusMenu = null;
+    }
+
+    async function selectLookupStatus(status) {
+        if (!lookupStatusMenu) return;
+        const wordId = lookupStatusMenu.wordId;
+        await updateWordStatus({ wordId, status });
+        const next = new Map(lookupKnownWords);
+        next.set(wordId, status);
+        lookupKnownWords = next;
+        lookupStatusMenu = null;
+    }
+
+    function spellingChoices(entry, surface) {
+        const choices = [];
+        const seen = new Set();
+        const forms = [...(entry?.spellings ?? []), ...(entry?.readings ?? [])];
+        if (forms.length === 0 && surface) forms.push(surface);
+        for (const form of forms) {
+            if (form && !seen.has(form)) {
+                seen.add(form);
+                choices.push({ label: form, value: form });
+            }
+        }
+        return choices;
+    }
+
+    function deselect(node) {
+        node.selectedIndex = -1;
+    }
+
+    onMount(async () => {
+        settings = await loadSettings();
+        await loadLookupKnownWords();
+    });
+
+    $effect(() => {
+        const query = lookupQuery;
+        const requestId = ++lookupRequestId;
+
+        if (lookupDebounceTimer) {
+            clearTimeout(lookupDebounceTimer);
+            lookupDebounceTimer = null;
+        }
+
+        if (!query.trim()) {
+            lookupResults = [];
+            lookupSearched = false;
+            lookupLoading = false;
+            lookupWordImages = {};
+            lookupStatusMenu = null;
+            return;
+        }
+
+        lookupLoading = true;
+        lookupDebounceTimer = setTimeout(async () => {
+            try {
+                const results = await searchDictionary(query.trim(), LOOKUP_RESULT_LIMIT);
+                if (requestId !== lookupRequestId) return;
+                lookupResults = results;
+                lookupSearched = true;
+                lookupStatusMenu = null;
+                await loadLookupImages(results, requestId);
+            } finally {
+                if (requestId === lookupRequestId) {
+                    lookupLoading = false;
+                }
+            }
+        }, 200);
+
+        return () => {
+            if (lookupDebounceTimer) {
+                clearTimeout(lookupDebounceTimer);
+                lookupDebounceTimer = null;
+            }
+        };
+    });
+</script>
+
+<main class="page lookup-page">
+    <div class="dict-header">
+        <ActionButton icon={ICONS.back} variant="primary" size="small" onAction={() => history.back()} />
+        <h1>Lookup</h1>
+    </div>
+
+    <div class="lookup-search-row">
+        <div class="lookup-search-field">
+            <span class="lookup-search-icon">{@html ICONS.magnify}</span>
+            <input
+                class="modal-input lookup-search-input"
+                type="text"
+                placeholder="Search the whole JMDict — word, reading, or English definition"
+                aria-label="Search JMDict"
+                bind:value={lookupQuery}
+                use:autofocus
+                spellcheck="false"
+            />
+        </div>
+    </div>
+
+    {#if !lookupSearched && !lookupLoading}
+        <p class="empty-notice">
+            Type a word, reading, or English definition to search all of JMDict.
+        </p>
+    {:else if lookupLoading}
+        <p class="empty-notice">Searching JMDict…</p>
+    {:else if lookupResults.length === 0}
+        <p class="empty-notice">No dictionary entries found for “{lookupQuery.trim()}”.</p>
+    {:else}
+        <p class="lookup-count">
+            {lookupResults.length}{lookupResults.length >= LOOKUP_RESULT_LIMIT ? '+' : ''} result{lookupResults.length === 1 ? '' : 's'}
+        </p>
+        <div class="word-list">
+            {#each lookupResults as entry (entry.id)}
+                {@const primarySpelling = entry.spellings[0] ?? entry.readings[0] ?? ''}
+                {@const primaryReading = entry.readings[0] ?? ''}
+                {@const furigana = distributeFurigana(primarySpelling, primaryReading)}
+                {@const forms = spellingChoices(entry, primarySpelling)}
+                {@const btnState = lookupMineButtonState(entry.id)}
+                {@const knownStatus = lookupKnownWords.get(entry.id)}
+                <div class="word-card lookup-card">
+                    {#if knownStatus != null}
+                        <button
+                            type="button"
+                            class="status-bar"
+                            data-status-toggle
+                            style={`--status-color: ${statusLevelColor(settings, knownStatus)}`}
+                            title={`Status: ${STATUS_LEVELS[knownStatus]?.label ?? knownStatus} — click to change`}
+                            aria-haspopup="menu"
+                            aria-expanded={lookupStatusMenu?.wordId === entry.id}
+                            onclick={(e) => openLookupStatusMenu(entry, e)}
+                        ></button>
+                        {#if lookupStatusMenu?.wordId === entry.id}
+                            <StatusMenu
+                                x={lookupStatusMenu?.x ?? 0}
+                                y={lookupStatusMenu?.y ?? 0}
+                                levels={resolveStatusLevels(settings)}
+                                current={lookupStatusMenu?.current ?? 0}
+                                onSelect={selectLookupStatus}
+                                onClose={closeLookupStatusMenu}
+                            />
+                        {/if}
+                    {/if}
+
+                    <div class="word-main">
+                        {#if entry.id in lookupWordImages}
+                            <WordImageButton
+                                fixedPreview
+                                wordId={entry.id}
+                                imagePath={lookupWordImages[entry.id] ?? null}
+                                onSaved={(path) => (lookupWordImages[entry.id] = path)}
+                            />
+                        {/if}
+                        {#if furigana.some((s) => s.reading)}
+                            <span class="word-spelling">{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
+                        {:else}
+                            <span class="word-spelling">{primarySpelling}</span>
+                            {#if primaryReading && primaryReading !== primarySpelling}
+                                <span class="word-reading">{primaryReading}</span>
+                            {/if}
+                        {/if}
+
+                        <div class="frequent-mine-buttons lookup-mine">
+                            <div class="mine-select">
+                                <ActionButton
+                                    icon={ICONS.plus}
+                                    variant={btnState.variant}
+                                    size="mini"
+                                    onAction={() => mineLookupEntry(entry, forms[0]?.value ?? primarySpelling)}
+                                />
+                                {#if forms.length > 1}
+                                    <select
+                                        class="mine-native"
+                                        aria-label="Mine word"
+                                        use:deselect
+                                        onchange={(e) => {
+                                            const value = e.currentTarget.value;
+                                            e.currentTarget.selectedIndex = -1;
+                                            mineLookupEntry(entry, value);
+                                        }}
+                                    >
+                                        {#each forms as form}
+                                            <option value={form.value}>{form.label}</option>
+                                        {/each}
+                                    </select>
+                                {/if}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="entry-meta">
+                        <div class="entry-freq">
+                            <EntryFrequencyTags {entry} />
+                        </div>
+                        <div class="entry-pos">{formatPosTags(entry.pos)}</div>
+                    </div>
+                    <div class="word-definitions">{entry.definitions.join('; ')}</div>
+                </div>
+            {/each}
+        </div>
+    {/if}
+    <Toast message={toastMessage} />
+</main>
+
+<style>
+.page.lookup-page {
+        padding: 2rem;
+        box-sizing: border-box;
+        height: 100vh;
+        overflow-y: auto;
+    }
+    .dict-header {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 1rem;
+    }
+    .dict-header h1 {
+        margin: 0;
+        font-size: 1.5rem;
+    }
+    .word-card {
+        position: relative;
+        background: color-mix(in srgb, var(--theme-surface, #2d2d2d) 70%, #000);
+        border: 1px solid var(--theme-border, #404040);
+        border-radius: 12px;
+        padding: 1rem 1.25rem;
+        transition: box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .word-card:hover {
+        box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+    }
+    .word-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+    .status-bar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 7px;
+        border: none;
+        padding: 0;
+        margin: 0;
+        cursor: pointer;
+        background: var(--status-color, #6c7086);
+        border-top-left-radius: 12px;
+        border-bottom-left-radius: 12px;
+    }
+    .status-bar:hover { filter: brightness(1.6); }
+    .word-main {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+    }
+    .word-main .word-image-wrap { align-self: center; }
+    .word-spelling {
+        font-size: 1.4rem;
+        font-weight: 700;
+        font-family: "Noto Sans JP", Inter, sans-serif;
+        color: var(--theme-text, #f6f6f6);
+    }
+    .word-spelling:has(ruby) { margin-top: -0.5rem; }
+    .word-reading {
+        font-size: 0.95rem;
+        color: var(--theme-textSecondary, #b3b3b3);
+        margin-left: 0.4rem;
+    }
+    .word-definitions {
+        margin-top: 0.5rem;
+        color: var(--theme-text, #f6f6f6);
+    }
+    .frequent-mine-buttons {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+    }
+    .mine-select {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+    }
+    .mine-select:hover :global(.action-button.primary) { filter: brightness(1.15); }
+    .mine-select:hover :global(.action-button.secondary) { filter: brightness(1.15); }
+    .mine-native {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+        width: 100%;
+    }
+    .empty-notice {
+        color: var(--theme-textSecondary, #b3b3b3);
+        text-align: center;
+        margin-top: 2rem;
+    }
+
+    .lookup-tab {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        max-width: 1200px;
+        padding-bottom: 2rem;
+    }
+
+    .lookup-search-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .lookup-search-field {
+        position: relative;
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .lookup-search-icon {
+        font-family: "Symbols Nerd Font";
+        position: absolute;
+        left: 0.9rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 1rem;
+        height: 1rem;
+        color: var(--theme-textSecondary, #b3b3b3);
+        pointer-events: none;
+    }
+
+    .lookup-search-icon :global(svg) {
+        width: 100%;
+        height: 100%;
+    }
+
+    .lookup-search-input {
+        width: 100%;
+        padding-left: 2.6rem;
+        font-size: 1rem;
+    }
+
+    .lookup-count {
+        margin: 0;
+        font-size: 0.82rem;
+        color: var(--theme-textSecondary, #b3b3b3);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .lookup-card {
+        padding-right: 1.25rem;
+    }
+
+    .lookup-card .word-main {
+        flex-wrap: wrap;
+    }
+
+    .lookup-mine {
+        margin-left: auto;
+    }
+
+    /* Keep the headword row visually tied to the tooltip: the reading
+       chips sit under the spelling, while POS/frequency stay compact. */
+    .lookup-card .entry-meta {
+        margin-top: 0.45rem;
+    }
+
+    .lookup-card .word-definitions {
+        line-height: 1.6;
+    }
+
+</style>

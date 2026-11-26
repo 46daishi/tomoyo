@@ -8,6 +8,7 @@ import { getDb } from '$lib/db';
  */
 export function parseDefinitions(definitions) {
     if (!definitions) return [];
+    if (Array.isArray(definitions)) return definitions;
     try {
         const parsed = JSON.parse(definitions);
         return Array.isArray(parsed) ? parsed : [];
@@ -19,6 +20,7 @@ export function parseDefinitions(definitions) {
 export async function mineWord({
     dictId, spelling, reading, definitions, wordType,
     mediaId = null, sessionId = null, sentenceText, highlightStart, highlightEnd, translation = null,
+    freqRank = null, kanaOnly = false,
 }) {
     const db = await getDb();
 
@@ -28,13 +30,13 @@ export async function mineWord({
     if (existing.length > 0) {
         wordId = existing[0].id;
         await db.execute(
-            'UPDATE words SET spelling = $1 WHERE id = $2',
-            [spelling, wordId]
+            'UPDATE words SET spelling = $1, freq_rank = $2, kana_only = $3 WHERE id = $4',
+            [spelling, freqRank ?? null, kanaOnly ? 1 : 0, wordId]
         );
     } else {
         await db.execute(
-            'INSERT INTO words (id, spelling, reading, definitions, word_type) VALUES ($1, $2, $3, $4, $5)',
-            [dictId, spelling, reading, JSON.stringify(definitions), wordType]
+            'INSERT INTO words (id, spelling, reading, definitions, word_type, freq_rank, kana_only) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+            [dictId, spelling, reading, JSON.stringify(definitions), wordType, freqRank ?? null, kanaOnly ? 1 : 0]
         );
         wordId = dictId;
     }
@@ -54,7 +56,7 @@ export async function mineWord({
     return wordId;
 }
 
-export async function mineWordWithTags({ dictId, spelling, reading, definitions, wordType, mediaIds = [] }) {
+export async function mineWordWithTags({ dictId, spelling, reading, definitions, wordType, mediaIds = [], freqRank = null, kanaOnly = false }) {
     const db = await getDb();
 
     const existing = await db.select('SELECT id FROM words WHERE id = $1', [dictId]);
@@ -63,13 +65,13 @@ export async function mineWordWithTags({ dictId, spelling, reading, definitions,
     if (existing.length > 0) {
         wordId = existing[0].id;
         await db.execute(
-            'UPDATE words SET spelling = $1 WHERE id = $2',
-            [spelling, wordId]
+            'UPDATE words SET spelling = $1, freq_rank = $2, kana_only = $3 WHERE id = $4',
+            [spelling, freqRank ?? null, kanaOnly ? 1 : 0, wordId]
         );
     } else {
         await db.execute(
-            'INSERT INTO words (id, spelling, reading, definitions, word_type) VALUES ($1, $2, $3, $4, $5)',
-            [dictId, spelling, reading, JSON.stringify(definitions), wordType]
+            'INSERT INTO words (id, spelling, reading, definitions, word_type, freq_rank, kana_only) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+            [dictId, spelling, reading, JSON.stringify(definitions), wordType, freqRank ?? null, kanaOnly ? 1 : 0]
         );
         wordId = dictId;
     }
@@ -228,6 +230,14 @@ export async function getWordWithDetails(wordId) {
 }
 
 /** @param {{ mediaId?: number | null }} [opts] */
+export async function updateWordFreqTags({ wordId, freqRank = null, kanaOnly = false }) {
+    const db = await getDb();
+    await db.execute(
+        'UPDATE words SET freq_rank = $1, kana_only = $2 WHERE id = $3',
+        [freqRank, kanaOnly ? 1 : 0, wordId]
+    );
+}
+
 export async function getWords({ mediaId = null } = {}) {
     const db = await getDb();
     return db.select(
@@ -273,26 +283,39 @@ export async function getSentencesForWord(wordId) {
 export async function getAllSentences({ mediaId = null } = {}) {
     const db = await getDb();
     return db.select(
-        `SELECT ws.id, ws.sentence_text, ws.translation, ws.media_id, ws.created_at,
-                GROUP_CONCAT(DISTINCT COALESCE(m.tag, m.title)) as tags,
-                (SELECT GROUP_CONCAT(spelling, '\x1f')
-                 FROM (SELECT DISTINCT w.spelling
-                       FROM word_sentences wsp
-                       JOIN words w ON w.id = wsp.word_id
-                       WHERE wsp.sentence_text = ws.sentence_text)) as mined_spellings,
-                (SELECT GROUP_CONCAT(reading, '\x1f')
-                 FROM (SELECT DISTINCT w.reading
-                       FROM word_sentences wspr
-                       JOIN words w ON w.id = wspr.word_id
-                       WHERE wspr.sentence_text = ws.sentence_text)) as mined_readings,
-                (SELECT GROUP_CONCAT(definitions, '\x1f')
-                 FROM (SELECT DISTINCT w.definitions
-                       FROM word_sentences wsd
-                       JOIN words w ON w.id = wsd.word_id
-                       WHERE wsd.sentence_text = ws.sentence_text)) as mined_definitions
+        `WITH tags_agg AS (
+             SELECT ws.sentence_text,
+                    GROUP_CONCAT(DISTINCT COALESCE(m.tag, m.title)) AS tags
+             FROM word_sentences ws
+             LEFT JOIN word_tags wt ON wt.word_id = ws.word_id
+             LEFT JOIN media m ON m.id = wt.media_id
+             GROUP BY ws.sentence_text
+         ),
+         sw_spelling AS (
+             SELECT sentence_text, GROUP_CONCAT(spelling, char(31)) AS mined_spellings
+             FROM (SELECT DISTINCT ws.sentence_text, w.spelling
+                   FROM word_sentences ws JOIN words w ON w.id = ws.word_id)
+             GROUP BY sentence_text
+         ),
+         sw_reading AS (
+             SELECT sentence_text, GROUP_CONCAT(reading, char(31)) AS mined_readings
+             FROM (SELECT DISTINCT ws.sentence_text, w.reading
+                   FROM word_sentences ws JOIN words w ON w.id = ws.word_id)
+             GROUP BY sentence_text
+         ),
+         sw_defs AS (
+             SELECT sentence_text, GROUP_CONCAT(definitions, char(31)) AS mined_definitions
+             FROM (SELECT DISTINCT ws.sentence_text, w.definitions
+                   FROM word_sentences ws JOIN words w ON w.id = ws.word_id)
+             GROUP BY sentence_text
+         )
+         SELECT ws.sentence_text, ws.id, ws.translation, ws.media_id, ws.created_at,
+                ta.tags, sp.mined_spellings, sr.mined_readings, sd.mined_definitions
          FROM word_sentences ws
-         LEFT JOIN word_tags wt ON wt.word_id = ws.word_id
-         LEFT JOIN media m ON m.id = wt.media_id
+         LEFT JOIN tags_agg ta ON ta.sentence_text = ws.sentence_text
+         LEFT JOIN sw_spelling sp ON sp.sentence_text = ws.sentence_text
+         LEFT JOIN sw_reading sr ON sr.sentence_text = ws.sentence_text
+         LEFT JOIN sw_defs sd ON sd.sentence_text = ws.sentence_text
          WHERE $1 IS NULL OR EXISTS (
              SELECT 1
              FROM word_sentences ws2
@@ -305,6 +328,7 @@ export async function getAllSentences({ mediaId = null } = {}) {
         [mediaId]
     );
 }
+
 
 export async function deleteSentence(sentenceText) {
     const db = await getDb();

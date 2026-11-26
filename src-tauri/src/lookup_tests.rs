@@ -620,3 +620,33 @@
         });
         assert!(!bad_top, "exact そんな気 must not top 反る/剃る");
     }
+
+    #[test]
+    fn dictionary_search_ranks_exact_and_finds_definitions() {
+        let h = Harness::new();
+
+        let exact = h.index.search("食べる", 10);
+        assert_eq!(
+            exact.first().and_then(|e| e.spellings.first()).map(String::as_str),
+            Some("食べる"),
+            "exact spelling should lead, got {:?}",
+            exact.iter().map(|e| e.spellings.first().cloned()).collect::<Vec<_>>()
+        );
+
+        let reading = h.index.search("たべる", 10);
+        assert!(
+            reading.iter().any(|e| e.spellings.first().map_or(false, |s| s == "食べる")),
+            "reading search should reach 食べる"
+        );
+
+        let definition = h.index.search("to eat", 20);
+        assert!(
+            definition
+                .iter()
+                .any(|e| e.definitions.iter().any(|d| d.contains("to eat"))),
+            "definition search should reach entries defining 'to eat'"
+        );
+    }
+
+
+

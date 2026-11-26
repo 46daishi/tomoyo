@@ -336,6 +336,18 @@
     onAction={() => goto(`/dictionary`)}
   />
   <ActionButton
+    icon={ICONS.magnify}
+    variant="secondary"
+    size="small"
+    onAction={() => goto(`/lookup`)}
+  />
+  <ActionButton
+    icon={ICONS.cards}
+    variant="secondary"
+    size="small"
+    onAction={() => goto(`/review`)}
+  />
+  <ActionButton
     icon={ICONS.history}
     variant="secondary"
     size="small"

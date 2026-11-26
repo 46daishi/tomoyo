@@ -1,5 +1,5 @@
 import { getDb } from '$lib/db';
-import { scanSentenceSpans } from '$lib/lookup.js';
+import { coverageScan } from '$lib/lookup.js';
 import { getKnownWordsMap } from '$lib/dictionary.js';
 
 const STATUS_WEIGHT = { 0: 0.10, 1: 0.30, 2: 0.50, 3: 0.80, 4: 1.00 };
@@ -27,10 +27,11 @@ export async function getVocabularyCoverage(mediaId) {
     // words by dict id, so repeat occurrences never double-count.
     // First occurrence wins — weights are deterministic per key.
     const typeWeights = new Map();
-    for (const { sentence_text } of sentences) {
-        for (const span of await scanSentenceSpans(sentence_text)) {
-            const knownId = (span.entryIds ?? []).find((id) => knownWordsMap.has(id));
-            const key = knownId !== undefined ? `id:${knownId}` : `surface:${span.surface}`;
+    const allTokens = await coverageScan(sentences.map((s) => s.sentence_text));
+    for (let i = 0; i < sentences.length; i++) {
+        for (const tok of allTokens[i] ?? []) {
+            const knownId = (tok.entry_ids ?? []).find((id) => knownWordsMap.has(id));
+            const key = knownId !== undefined ? `id:${knownId}` : `surface:${tok.surface}`;
             if (typeWeights.has(key)) continue;
             const status = knownId !== undefined ? knownWordsMap.get(knownId) : undefined;
             typeWeights.set(key, status !== undefined ? STATUS_WEIGHT[status] : 0);
