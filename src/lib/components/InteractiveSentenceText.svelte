@@ -186,6 +186,13 @@
         await rescanKnownWords();
     }
 
+    async function handleDeleteWord(entry) {
+        if (!entry) return;
+        if (statusMenu?.wordId === entry.id) statusMenu = null;
+        await loadKnownWords();
+        await rescanKnownWords();
+    }
+
     async function loadKnownWords() {
         knownWordsMap = await getKnownWordsMap();
     }
@@ -240,6 +247,7 @@
             {tooltipY}
             {tooltipMaxHeight}
             onMine={handleMine}
+            onDeleted={handleDeleteWord}
             onMouseLeave={(/** @type {MouseEvent} */ e) => {
                 if (settings?.lookup_mode === 'hover' && !isRelatedTargetInSentenceArea(e.relatedTarget)) {
                     closeHoverTooltip();

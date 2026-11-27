@@ -1,16 +1,17 @@
 <script>
     import { fly } from 'svelte/transition';
+    import { confirm } from '@tauri-apps/plugin-dialog';
     import ActionButton from '$lib/components/ActionButton.svelte';
     import StatusMenu from '$lib/components/StatusMenu.svelte';
     import { ICONS } from '$lib/icons';
     import { statusLevelColor, resolveStatusLevels } from '$lib/constants';
-    import { getKnownWordsMap, updateWordStatus, getWordImages } from '$lib/dictionary.js';
+    import { getKnownWordsMap, updateWordStatus, getWordImages, deleteWord } from '$lib/dictionary.js';
     import { distributeFurigana } from '$lib/furigana.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import WordImageButton from '$lib/components/WordImageButton.svelte';
     import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
 
-    let { tooltipSpan, settings, tooltipX = null, tooltipY = null, tooltipMaxHeight = null, onMouseLeave, onMine, mineStatuses = {}, onStatusChanged, themeStyle = '' } = $props();
+    let { tooltipSpan, settings, tooltipX = null, tooltipY = null, tooltipMaxHeight = null, onMouseLeave, onMine, mineStatuses = {}, onStatusChanged, onDeleted, themeStyle = '' } = $props();
     
     let positionStyle = $derived(
         (tooltipX !== null && tooltipY !== null ? `left: ${tooltipX}px; top: ${tooltipY}px;` : '') +
@@ -20,6 +21,7 @@
     let knownWordsMap = $state(new Map());
     let statusMenu = $state(null);
     let wordImages = $state({});
+    let knownWordsRequestId = 0;
 
     async function loadWordImages() {
         const span = tooltipSpan;
@@ -47,15 +49,15 @@
     });
 
     async function loadKnownWords() {
-        if (!settings?.underline_mined_words) {
-            knownWordsMap = new Map();
-            return;
-        }
-        knownWordsMap = await getKnownWordsMap();
+        const span = tooltipSpan;
+        const requestId = ++knownWordsRequestId;
+        const nextMap = await getKnownWordsMap();
+        if (requestId !== knownWordsRequestId || span !== tooltipSpan) return;
+        knownWordsMap = nextMap;
     }
 
     $effect(() => {
-        settings?.underline_mined_words;
+        tooltipSpan;
         loadKnownWords();
     });
 
@@ -76,7 +78,9 @@
     async function handleStatusSelect(newStatus) {
         if (!statusMenu) return;
         await updateWordStatus({ wordId: statusMenu.wordId, status: newStatus });
-        knownWordsMap.set(statusMenu.wordId, newStatus);
+        const nextMap = new Map(knownWordsMap);
+        nextMap.set(statusMenu.wordId, newStatus);
+        knownWordsMap = nextMap;
         statusMenu = null;
         onStatusChanged?.();
     }
@@ -107,6 +111,32 @@
     async function mineAndRefresh(entry, spelling) {
         await onMine(entry, spelling);
         await loadKnownWords();
+    }
+
+    /**
+     * @param {any} entry
+     */
+    async function handleDeleteEntry(entry) {
+        const label = entry.spellings?.[0] ?? entry.readings?.[0] ?? '';
+        const yes = await confirm(
+            `Delete "${label}" completely? This removes it from your dictionary entirely, across all media.`,
+            { title: 'Delete word', kind: 'warning' }
+        );
+        if (!yes) return;
+
+        await deleteWord({ wordId: entry.id });
+        const nextMap = new Map(knownWordsMap);
+        nextMap.delete(entry.id);
+        knownWordsMap = nextMap;
+        if (entry.id in wordImages) {
+            const nextImages = { ...wordImages };
+            delete nextImages[entry.id];
+            wordImages = nextImages;
+        }
+        if (statusMenu?.wordId === entry.id) {
+            statusMenu = null;
+        }
+        await onDeleted?.(entry);
     }
 
     // Every distinct form a word can be mined as: all listed spellings,
@@ -185,23 +215,38 @@
                                                 <div class="entry-definitions">{entry.definitions.join('; ')}</div>
                                             {/if}
                                         {:else}
-                                            <span class="entry-readings">
-                                                {#if furigana.some((s) => s.reading)}
-                                                    <span
-                                                        class="entry-spelling"
-                                                        class:known-word={entryStatus != null}
-                                                        style={entryStatus != null ? `--status-color: ${statusLevelColor(settings, entryStatus)}` : ''}
-                                                        onclick={(e) => handleEntryReadingClick(entry, e)}
-                                                    >{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
-                                                {:else}
-                                                    <span
-                                                        class="entry-spelling"
-                                                        class:known-word={entryStatus != null}
-                                                        style={entryStatus != null ? `--status-color: ${statusLevelColor(settings, entryStatus)}` : ''}
-                                                        onclick={(e) => handleEntryReadingClick(entry, e)}
-                                                    >{entry.spellings[0] ?? entry.readings[0]}</span>
+                                            <div class="entry-head">
+                                                <span class="entry-readings">
+                                                    {#if furigana.some((s) => s.reading)}
+                                                        <span
+                                                            class="entry-spelling"
+                                                            class:known-word={entryStatus != null}
+                                                            style={entryStatus != null ? `--status-color: ${statusLevelColor(settings, entryStatus)}` : ''}
+                                                            onclick={(e) => handleEntryReadingClick(entry, e)}
+                                                        >{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
+                                                    {:else}
+                                                        <span
+                                                            class="entry-spelling"
+                                                            class:known-word={entryStatus != null}
+                                                            style={entryStatus != null ? `--status-color: ${statusLevelColor(settings, entryStatus)}` : ''}
+                                                            onclick={(e) => handleEntryReadingClick(entry, e)}
+                                                        >{entry.spellings[0] ?? entry.readings[0]}</span>
+                                                    {/if}
+                                                </span>
+                                                {#if knownWordsMap.has(entry.id)}
+                                                    <button
+                                                        type="button"
+                                                        class="word-delete-btn"
+                                                        onclick={(e) => {
+                                                            e.stopPropagation();
+                                                            handleDeleteEntry(entry);
+                                                        }}
+                                                        title="Delete word"
+                                                    >
+                                                        {@html ICONS.trash}
+                                                    </button>
                                                 {/if}
-                                            </span>
+                                            </div>
                                             <div class="entry-meta">
                                                 <div class="entry-freq">
                                                     <EntryFrequencyTags {entry} />
@@ -286,6 +331,46 @@
     .entry-body {
         flex: 1;
         min-width: 0;
+    }
+
+    .entry-head {
+        display: flex;
+        align-items: flex-end;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+
+    .word-delete-btn {
+        font-family: "Symbols Nerd Font";
+        background: none;
+        border: none;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 0.85rem;
+        line-height: 1;
+        width: 1rem;
+        height: 1rem;
+        margin-bottom: 0.2rem;
+        color: var(--theme-textSecondary, #b3b3b3);
+        cursor: pointer;
+        opacity: 0;
+        transition: opacity 0.15s ease, color 0.15s ease;
+    }
+
+    .word-delete-btn :global(svg) {
+        width: 100%;
+        height: 100%;
+    }
+
+    .entry-row:hover .word-delete-btn {
+        opacity: 1;
+    }
+
+    .word-delete-btn:hover {
+        color: #f38ba8;
     }
 
     .mine-select {

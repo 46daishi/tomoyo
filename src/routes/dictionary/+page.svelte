@@ -994,22 +994,26 @@
                                 imagePath={word.image_path ?? null}
                                 onSaved={(path) => (word.image_path = path)}
                             />
-                            {#if viewMode === 'list' || !furigana.some((s) => s.reading)}
-                                <span class="word-spelling" title={word.spelling}>{word.spelling}</span>
-                                {#if word.reading && word.reading !== word.spelling}
-                                    <span class="word-reading" title={word.reading}>{word.reading}</span>
-                                {/if}
-                            {:else}
-                                <span class="word-spelling">{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
-                            {/if}
-                            <button
-                                type="button"
-                                class="word-delete-btn"
-                                onclick={() => handleDeleteWord(word)}
-                                title="Delete word"
-                            >
-                                {@html ICONS.trash}
-                            </button>
+                            <div class="word-head">
+                                <span class="word-text">
+                                    {#if viewMode === 'list' || !furigana.some((s) => s.reading)}
+                                        <span class="word-spelling" title={word.spelling}>{word.spelling}</span>
+                                        {#if word.reading && word.reading !== word.spelling}
+                                            <span class="word-reading" title={word.reading}>{word.reading}</span>
+                                        {/if}
+                                    {:else}
+                                        <span class="word-spelling">{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
+                                    {/if}
+                                </span>
+                                <button
+                                    type="button"
+                                    class="word-delete-btn"
+                                    onclick={() => handleDeleteWord(word)}
+                                    title="Delete word"
+                                >
+                                    {@html ICONS.trash}
+                                </button>
+                            </div>
                         </div>
                         <div class="entry-pos">{word.word_type}</div>
                         <div class="word-definitions" title={parseDefinitions(word.definitions).join('; ')}>
@@ -1529,8 +1533,23 @@
         font-size: 1rem;
     }
 
+    .word-list.word-list-view .word-head {
+        flex: 1;
+        flex-wrap: nowrap;
+        min-width: 0;
+    }
+
+    .word-list.word-list-view .word-text {
+        display: flex;
+        align-items: baseline;
+        gap: 0.45rem;
+        min-width: 0;
+    }
+
     .word-list.word-list-view .word-reading {
         font-size: 0.85rem;
+        line-height: 1;
+        margin-left: 0;
     }
 
     .word-list.word-list-view .entry-pos,
@@ -1765,10 +1784,19 @@
         color: var(--theme-text, #f6f6f6);
     }
 
+    .word-head {
+        display: flex;
+        align-items: flex-end;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+
     /* Ruby reserves line-box space above the base text; pull ruby
        spellings up slightly so the furigana sits closer to the card
        edge. Plain spellings (list view, kana-only) are untouched. */
-    .word-spelling:has(ruby) {
+    .word-head .word-text:has(ruby),
+    .word-main > .word-spelling:has(ruby) {
         margin-top: -0.5rem;
     }
 
@@ -1793,6 +1821,7 @@
         font-family: "Noto Sans JP", Inter, sans-serif;
         font-size: 1rem;
         color: var(--theme-textSecondary, #b3b3b3);
+        margin-left: 0.4rem;
     }
 
     .word-definitions {
@@ -2112,6 +2141,13 @@
         opacity: 0;
         transform: translateY(-1px);
         transition: opacity 0.15s ease, color 0.15s ease;
+    }
+
+    .word-head .word-delete-btn {
+        flex-shrink: 0;
+        line-height: 1;
+        margin-bottom: 0.2rem;
+        transform: none;
     }
     
     .word-delete-btn :global(svg) {

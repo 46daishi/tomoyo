@@ -16,7 +16,7 @@
     import { statusLevelColor, resolveStatusLevels } from '$lib/constants';
     import { currentTheme, invertedThemeVars, themeVars } from '$lib/stores/themes.js';
 
-    let { settings, miniMode, session, mediaId, mediaTag, onMined, wordStatusVersion = 0, onStatusChanged, onNameSaved } = $props();
+    let { settings, miniMode, session, mediaId, mediaTag, onMined, onDeleted, wordStatusVersion = 0, onStatusChanged, onNameSaved } = $props();
 
     // Opposite-family chrome for the whole window when the inversion
     // setting is on; empty string otherwise (inherits :root). The
@@ -459,6 +459,15 @@
         await rescanKnownWords();
     }
 
+    async function handleDeleteWord(entry) {
+        if (!entry) return;
+        mineStatuses = { ...mineStatuses, [entry.id]: 'new' };
+        if (statusMenu?.wordId === entry.id) statusMenu = null;
+        await loadKnownWords();
+        await rescanKnownWords();
+        onDeleted?.(entry.id);
+    }
+
     $effect(() => {
         if (settings?.history_span != null) {
             session.pruneHistory(settings.history_span);
@@ -848,6 +857,7 @@
                 {mineStatuses}
                 themeStyle={tooltipThemeStyle}
                 onMine={(entry, spelling) => handleMineWord(tooltipSpan, entry, spelling)}
+                onDeleted={handleDeleteWord}
                 {onStatusChanged}
                 onMouseLeave={(e) => {
                     if (settings?.lookup_mode === 'hover' && !isRelatedTargetInSentenceArea(e.relatedTarget)) {

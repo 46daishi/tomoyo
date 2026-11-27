@@ -211,6 +211,7 @@
             {mediaId}
             mediaTag={media?.tag ?? media?.title}
             onMined={() => (minedVersion += 1)}
+            onDeleted={() => (minedVersion += 1)}
             {wordStatusVersion}
             onStatusChanged={() => (wordStatusVersion += 1)}
             onNameSaved={() => (namesVersion += 1)}
@@ -343,26 +344,26 @@
       icon={ICONS.stats} 
       variant="secondary" 
       size="small" 
-      onAction={() => goto(`/statistics?media=${mediaId}`)}
+      onAction={() => goto(`/statistics?media=${mediaId}`)} 
     />
   </div>
   <ActionButton 
     icon={ICONS.book} 
     variant="secondary" 
     size="small" 
-    onAction={() => goto(`/dictionary?media=${mediaId}`)}
+    onAction={() => goto(`/dictionary?media=${mediaId}`)} 
   />
   <ActionButton 
     icon={ICONS.magnify} 
     variant="secondary" 
     size="small" 
-    onAction={() => goto(`/lookup`)}
+    onAction={() => goto(`/lookup`)} 
   />
   <ActionButton 
     icon={ICONS.book_open} 
     variant="secondary" 
     size="small" 
-    onAction={() => goto(`/review?media=${mediaId}`)}
+    onAction={() => goto(`/review?media=${mediaId}`)} 
   />
   <ActionButton
     icon={ICONS.history}

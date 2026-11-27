@@ -1,6 +1,7 @@
 <script>
     import { onMount } from 'svelte';
-    import { getWords, getKnownWordsMap, getWordImages, updateWordStatus, mineWordWithTags, parseDefinitions } from '$lib/dictionary.js';
+    import { confirm } from '@tauri-apps/plugin-dialog';
+    import { getWords, getKnownWordsMap, getWordImages, updateWordStatus, mineWordWithTags, deleteWord, parseDefinitions } from '$lib/dictionary.js';
     import { getEntryDisplayTags, searchDictionary } from '$lib/lookup.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import { distributeFurigana } from '$lib/furigana.js';
@@ -82,6 +83,28 @@
 
         const reading = entry.readings[0];
         showToast(reading && reading !== label ? `Mined ${label} (${reading})` : `Mined ${label}`);
+    }
+
+    async function deleteLookupEntry(entry) {
+        const label = entry.spellings[0] ?? entry.readings[0] ?? '';
+        const yes = await confirm(
+            `Delete "${label}" completely? This removes it from your dictionary entirely, across all media.`,
+            { title: 'Delete word', kind: 'warning' }
+        );
+        if (!yes) return;
+
+        await deleteWord({ wordId: entry.id });
+        const nextKnown = new Map(lookupKnownWords);
+        nextKnown.delete(entry.id);
+        lookupKnownWords = nextKnown;
+        if (entry.id in lookupWordImages) {
+            const nextImages = { ...lookupWordImages };
+            delete nextImages[entry.id];
+            lookupWordImages = nextImages;
+        }
+        if (lookupStatusMenu?.wordId === entry.id) {
+            lookupStatusMenu = null;
+        }
     }
 
     function openLookupStatusMenu(entry, event) {
@@ -253,14 +276,28 @@
                                 onSaved={(path) => (lookupWordImages[entry.id] = path)}
                             />
                         {/if}
-                        {#if furigana.some((s) => s.reading)}
-                            <span class="word-spelling">{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
-                        {:else}
-                            <span class="word-spelling">{primarySpelling}</span>
-                            {#if primaryReading && primaryReading !== primarySpelling}
-                                <span class="word-reading">{primaryReading}</span>
+                        <div class="word-head">
+                            <span class="word-text">
+                                {#if furigana.some((s) => s.reading)}
+                                    <span class="word-spelling">{#each furigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
+                                {:else}
+                                    <span class="word-spelling">{primarySpelling}</span>
+                                    {#if primaryReading && primaryReading !== primarySpelling}
+                                        <span class="word-reading">{primaryReading}</span>
+                                    {/if}
+                                {/if}
+                            </span>
+                            {#if knownStatus != null}
+                                <button
+                                    type="button"
+                                    class="word-delete-btn"
+                                    onclick={() => deleteLookupEntry(entry)}
+                                    title="Delete word"
+                                >
+                                    {@html ICONS.trash}
+                                </button>
                             {/if}
-                        {/if}
+                        </div>
 
                         <div class="frequent-mine-buttons lookup-mine">
                             <div class="mine-select">
@@ -358,17 +395,54 @@
         gap: 0.6rem;
     }
     .word-main .word-image-wrap { align-self: center; }
+    .word-head {
+        display: flex;
+        align-items: flex-end;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+        flex: 1;
+        min-width: 0;
+    }
     .word-spelling {
         font-size: 1.4rem;
         font-weight: 700;
         font-family: "Noto Sans JP", Inter, sans-serif;
         color: var(--theme-text, #f6f6f6);
     }
-    .word-spelling:has(ruby) { margin-top: -0.5rem; }
+    .word-text:has(ruby) { margin-top: -0.5rem; }
     .word-reading {
         font-size: 0.95rem;
         color: var(--theme-textSecondary, #b3b3b3);
         margin-left: 0.4rem;
+    }
+    .word-delete-btn {
+        font-family: "Symbols Nerd Font";
+        background: none;
+        border: none;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        font-size: 0.85rem;
+        line-height: 1;
+        width: 1rem;
+        height: 1rem;
+        margin-bottom: 0.2rem;
+        color: var(--theme-textSecondary, #b3b3b3);
+        cursor: pointer;
+        opacity: 0;
+        transition: opacity 0.15s ease, color 0.15s ease;
+    }
+    .word-delete-btn :global(svg) {
+        width: 100%;
+        height: 100%;
+    }
+    .word-card:hover .word-delete-btn {
+        opacity: 1;
+    }
+    .word-delete-btn:hover {
+        color: #f38ba8;
     }
     .word-definitions {
         margin-top: 0.5rem;
