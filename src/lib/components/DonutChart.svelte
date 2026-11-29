@@ -6,9 +6,11 @@
      *
      * @type {{
      *   data?: Array<{ label: string, value: number, color: string }>,
+     *   trackColor?: string,
+     *   size?: number,
      * }}
      */
-    let { data = [] } = $props();
+    let { data = [], trackColor = 'var(--theme-border, #404040)', size = 200 } = $props();
 
     let hovered = $state(/** @type {number | null} */ (null));
 
@@ -28,14 +30,14 @@
 </script>
 
 <div class="donut-chart">
-    <div class="donut-wrap">
+    <div class="donut-wrap" style="width: {size}px">
         <svg viewBox="0 0 200 200" class="donut-svg" role="img" aria-label="Dictionary status split">
             <circle
                 cx="100"
                 cy="100"
                 r={R}
                 fill="none"
-                stroke="var(--theme-border, #404040)"
+                stroke={trackColor}
                 stroke-width={STROKE}
                 opacity="0.4"
             />

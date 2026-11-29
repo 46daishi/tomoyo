@@ -10,6 +10,7 @@ use crate::types::{DictEntry, MatchSpan, MorphToken, TokenOut};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use vibrato::Tokenizer;
 
 
@@ -380,6 +381,35 @@ pub(crate) fn import_database(app: tauri::AppHandle, source: String) -> Result<(
 #[tauri::command]
 pub(crate) fn restart_app(app: tauri::AppHandle) {
     app.restart();
+}
+
+/// Copies an encoded PNG straight to the system clipboard.
+///
+/// The PNG is sent over Tauri's raw IPC channel (an `application/octet-stream`
+/// body) instead of as a command argument. Passing image pixels through the
+/// JSON IPC path makes the webview turn tens of megabytes of RGBA into a
+/// number array and stringify it on the main thread, which freezes the UI for
+/// seconds when copying a large stats poster.
+#[tauri::command]
+pub(crate) async fn copy_png_to_clipboard(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        _ => return Err("expected raw PNG bytes".into()),
+    };
+
+    // Decoding and clipboard writes can take a moment; keep them off the
+    // async runtime's worker threads and, more importantly, off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let image = tauri::image::Image::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        app.clipboard()
+            .write_image(&image)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Resolves a bundled runtime resource (e.g. `resources/jmdict.json`) so

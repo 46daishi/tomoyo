@@ -182,6 +182,7 @@ pub fn run() {
             commands::export_database,
             commands::import_database,
             commands::restart_app,
+            commands::copy_png_to_clipboard,
         ])
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();

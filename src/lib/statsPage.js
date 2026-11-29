@@ -23,7 +23,7 @@ function localDayKey(date) {
 }
 
 /** @param {string} timeframe */
-function timeframeCutoff(timeframe) {
+export function timeframeCutoff(timeframe) {
     const now = new Date();
     switch (timeframe) {
         case 'today':
@@ -41,6 +41,19 @@ function timeframeCutoff(timeframe) {
 }
 
 /**
+ * Unix-second bounds for a timeframe, for display in exported images.
+ * `start` is null for all-time.
+ * @param {string} timeframe
+ * @returns {{ start: number | null, end: number }}
+ */
+export function getTimeframeRange(timeframe) {
+    return {
+        start: timeframeCutoff(timeframe),
+        end: Math.floor(Date.now() / 1000),
+    };
+}
+
+/**
  * @param {{ mediaId?: number | null, timeframe?: string }} args
  */
 export async function getReadingStats({ mediaId = null, timeframe = 'all' }) {
@@ -52,8 +65,10 @@ export async function getReadingStats({ mediaId = null, timeframe = 'all' }) {
             COALESCE(SUM(moji_read), 0) as total_moji,
             COALESCE(SUM(sentences_read), 0) as total_sentences,
             COALESCE(SUM(COALESCE(ended_at, last_updated_at) - started_at), 0) as total_seconds,
+            MIN(started_at) as first_read,
             MAX(started_at) as last_read,
-            COUNT(*) as session_count
+            COUNT(*) as session_count,
+            COUNT(DISTINCT date(started_at, 'unixepoch', 'localtime')) as days_read
          FROM sessions
          WHERE ($1 IS NULL OR media_id = $1)
            AND ($2 IS NULL OR started_at >= $2)`,
@@ -65,21 +80,108 @@ export async function getReadingStats({ mediaId = null, timeframe = 'all' }) {
         totalMoji: row.total_moji,
         totalSentences: row.total_sentences,
         totalSeconds: row.total_seconds,
+        firstRead: row.first_read,
         lastRead: row.last_read,
         sessionCount: row.session_count,
+        daysRead: row.days_read ?? 0,
         mojiPerHour: totalHours > 0 ? row.total_moji / totalHours : 0,
         sentencesPerHour: totalHours > 0 ? row.total_sentences / totalHours : 0,
         avgSentenceLength: row.total_sentences > 0 ? row.total_moji / row.total_sentences : 0,
     };
 }
 
-/** @param {number | null | undefined} [mediaId] */
-export async function getReadingStreak(mediaId = null) {
+/**
+ * Distinct words mined inside a timeframe, optionally for one media.
+ * Matches `getMediaStats().words_mined` (distinct word ids).
+ *
+ * @param {{ mediaId?: number | null, timeframe?: string }} [args]
+ * @returns {Promise<number>}
+ */
+export async function getWordsMinedCount({ mediaId = null, timeframe = 'all' } = {}) {
     const db = await getDb();
+    const cutoff = timeframeCutoff(timeframe);
+    const [row] = await db.select(
+        `SELECT COUNT(DISTINCT ws.word_id) as count
+         FROM word_sentences ws
+         WHERE ($1 IS NULL OR ws.media_id = $1)
+           AND ($2 IS NULL OR ws.created_at >= $2)`,
+        [mediaId, cutoff]
+    );
+    return row?.count ?? 0;
+}
+
+/**
+ * Session rows for the exported stats card.
+ *
+ * @param {{ mediaId?: number | null, timeframe?: string, limit?: number }} [args]
+ * @returns {Promise<{
+ *   longest: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
+ *   recent: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
+ * }>}
+ */
+export async function getSessionHighlights({ mediaId = null, timeframe = 'all', limit = 5 } = {}) {
+    const db = await getDb();
+    const cutoff = timeframeCutoff(timeframe);
+    const select = `
+        SELECT s.id, s.media_id, s.started_at, s.ended_at, s.last_updated_at,
+               s.moji_read, s.sentences_read,
+               m.title as media_title, m.color as media_color,
+               m.cover_path as media_cover_path
+        FROM sessions s
+        LEFT JOIN media m ON m.id = s.media_id
+        WHERE ($1 IS NULL OR s.media_id = $1)
+          AND ($2 IS NULL OR s.started_at >= $2)
+    `;
+
+    const [longestRows, recentRows] = await Promise.all([
+        db.select(
+            `${select}
+             ORDER BY (COALESCE(s.ended_at, s.last_updated_at, s.started_at) - s.started_at) DESC,
+                      s.started_at DESC
+             LIMIT $3`,
+            [mediaId, cutoff, limit]
+        ),
+        db.select(
+            `${select}
+             ORDER BY s.started_at DESC
+             LIMIT $3`,
+            [mediaId, cutoff, limit]
+        ),
+    ]);
+
+    /** @param {any} r */
+    const mapRow = (r) => ({
+        id: r.id,
+        mediaId: r.media_id ?? null,
+        mediaTitle: r.media_title ?? null,
+        mediaColor: r.media_color ?? null,
+        mediaCoverPath: r.media_cover_path ?? null,
+        startedAt: r.started_at,
+        durationSeconds: Math.max(0, (r.ended_at ?? r.last_updated_at ?? r.started_at) - r.started_at),
+        moji: r.moji_read ?? 0,
+        sentences: r.sentences_read ?? 0,
+    });
+
+    return {
+        longest: longestRows.map(mapRow),
+        recent: recentRows.map(mapRow),
+    };
+}
+
+/**
+ * @param {number | null | undefined} [mediaId]
+ * @param {string} [timeframe]
+ */
+export async function getReadingStreak(mediaId = null, timeframe = 'all') {
+    const db = await getDb();
+    const cutoff = timeframeCutoff(timeframe);
     const dayRows = await db.select(
         `SELECT DISTINCT date(started_at, 'unixepoch', 'localtime') as day
-         FROM sessions WHERE $1 IS NULL OR media_id = $1 ORDER BY day DESC`,
-        [mediaId]
+         FROM sessions
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($2 IS NULL OR started_at >= $2)
+         ORDER BY day DESC`,
+        [mediaId, cutoff]
     );
     return computeStreaks(dayRows.map((/** @type {any} */ r) => r.day));
 }

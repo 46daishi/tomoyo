@@ -12,6 +12,7 @@
     import BarChart from '$lib/components/BarChart.svelte';
     import LineChart from '$lib/components/LineChart.svelte';
     import DonutChart from '$lib/components/DonutChart.svelte';
+    import StatsExportModal from '$lib/components/StatsExportModal.svelte';
     import { ICONS } from '$lib/icons';
     import { STATUS_LEVELS, STATUS_COLORS, statusLevelColor } from '$lib/constants.js';
     import { formatMinutes, formatTick } from '$lib/utils/chartFormatters.js';
@@ -39,12 +40,15 @@
 
     // Native state initialized as provided
     let stats = $state({
-        totalMoji: 0, totalSentences: 0, totalSeconds: 0, lastRead: /** @type {number | null} */ (null),
+        totalMoji: 0, totalSentences: 0, totalSeconds: 0,
+        firstRead: /** @type {number | null} */ (null),
+        lastRead: /** @type {number | null} */ (null),
         sessionCount: 0, mojiPerHour: 0, sentencesPerHour: 0, avgSentenceLength: 0,
     });
     let streak = $state({ currentStreak: 0, longestStreak: 0 });
     let heatmapYear = $state(new Date().getFullYear());
     let yearOptions = $state(/** @type {Array<{ value: string, label: string }>} */ ([]));
+    let showExport = $state(false);
     let yearActivity = $state(/** @type {Array<{ date: string, studyMinutes: number }>} */ ([]));
     let dailyMoji = $state(/** @type {Array<Record<string, any>>} */ ([]));
     let monthlyMoji = $state(/** @type {Array<{ key: string, moji: number, minutes: number }>} */ ([]));
@@ -349,11 +353,9 @@
         return h > 0 ? `${h}h ${m}m` : `${m}m`;
     }
 
-    let subtitle = $derived.by(() => {
-        const tf = TIMEFRAME_OPTIONS.find((o) => o.value === timeframe)?.label ?? 'All time';
-        const media = mediaOptions.find((m) => m.value === String(mediaFilter))?.label;
-        return media && media !== 'All media' ? `${tf} · ${media}` : tf;
-    });
+    let subtitle = $derived(
+        TIMEFRAME_OPTIONS.find((o) => o.value === timeframe)?.label ?? 'All time'
+    );
 
     let username = $derived((settings?.username ?? 'Reader').trim());
     let initials = $derived((username.charAt(0) || 'R').toUpperCase());
@@ -407,6 +409,13 @@
         <div class="filter-group">
             <SelectInput options={TIMEFRAME_OPTIONS} value={timeframe} on:change={handleTimeframeChange} />
             <SelectInput options={mediaOptions} value={mediaFilter ? String(mediaFilter) : ''} on:change={handleMediaFilterChange} />
+            <ActionButton
+                icon={ICONS.download}
+                label="Export PNG"
+                variant="secondary"
+                size="small"
+                onAction={() => (showExport = true)}
+            />
             <ActionButton
                 icon={ICONS.trash}
                 label="Clear stats"
@@ -758,6 +767,14 @@
     </div>
 </main>
 
+{#if showExport}
+    <StatsExportModal
+        mediaId={mediaFilter}
+        {timeframe}
+        onClose={() => (showExport = false)}
+    />
+{/if}
+
 <style>
     .analytics-layout {
         max-width: 1280px;
@@ -797,6 +814,8 @@
 
     .filter-group {
         display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         gap: 1rem;
     }
 

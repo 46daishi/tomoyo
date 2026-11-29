@@ -19,7 +19,8 @@
     "@tauri-apps/plugin-fs": "^2.5.1",
     "@tauri-apps/plugin-http": "^2.5.9",
     "@tauri-apps/plugin-opener": "^2",
-    "@tauri-apps/plugin-sql": "^2.4.0"
+    "@tauri-apps/plugin-sql": "^2.4.0",
+    "html-to-image": "^1.11.13"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.6",

@@ -63,4 +63,6 @@ export const ICONS = {
   heart: "\u2665",
   close: "\uf00d",
   cards: "\udb81\ude38",
+  download: "\uf019",
+  copy: "\uf0c5",
 };
