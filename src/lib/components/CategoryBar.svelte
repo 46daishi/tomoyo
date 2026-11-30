@@ -109,14 +109,13 @@
         bottom: 0.3rem;
         left: 0;
         border-radius: 999px;
-        background-color: var(--theme-primary, #36b7bd);
-        /* Elevation without outer overflow: an outer glow larger than
-           the track padding spills into unreachable scroll space and
-           reads as clipped (worst on the first pill). Inset edge +
-           a shadow that fits inside the padding instead. */
+        /* Selected state reads as a recessed slot rather than an accent
+           highlight: the page background is a shade darker than the track
+           surface, and an inset shadow adds depth without a coloured glow. */
+        background-color: var(--theme-background, #1a1a1a);
         box-shadow:
-            inset 0 0 0 1px rgba(255, 255, 255, 0.22),
-            0 1px 2px rgba(0, 0, 0, 0.35);
+            inset 0 1px 3px rgba(0, 0, 0, 0.35),
+            inset 0 0 0 1px rgba(0, 0, 0, 0.08);
         opacity: 0;
         transition:
             transform 0.25s ease,
@@ -175,7 +174,7 @@
         z-index: 2;
         background-color: transparent;
         border-color: transparent;
-        color: #ffffff;
+        color: var(--theme-text, #f6f6f6);
     }
 
     .category-pill:focus-visible {
