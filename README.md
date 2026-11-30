@@ -35,6 +35,7 @@ As you mine words they'll start being underlined with their level; click on the 
 - Mine words together with sentences they appeared in. Words can be mined multiple times to save more sentences containing it
 - Works offline
 - Sub-dictionaries for each media entry
+- Export your reading stats as an image
 - Track commonly looked up words that weren't mined and total look-ups
 - Highlight known words based on their level
 - Mini mode - resize app to limit it to the text window with adjustable transparency
