@@ -57,7 +57,7 @@ A: I wouldn't recommend it for a complete beginner; you need a base of both gram
 A: The solution to that is to use the word import feature. I believe you can just copy paste words from your Anki decks that you already know and have them automatically marked as Level 4 (Known).
 
 **Q: How to add custom dictionaries? / Will there be support for more dictionaries**  
-A: This is planned in the future.
+A: There might be support for at least a dictionary with Japanese definitions, but not custom ones.
 
 **Q: How to make the app window stay on top?**  
 A: No setting for it currently; use something like Magpie/PowerToys or similar for your specific OS.
@@ -66,7 +66,7 @@ A: No setting for it currently; use something like Magpie/PowerToys or similar f
 A: No, and likely never will be. Japanese only.
 
 **Q: Will there be an option to read e-books in the app?**  
-A: Maybe in the future, but no guarantees.
+A: This is planned by the end of 2026 in v1.6.0!
 
 **Q: How do I look up only a part of a phrase instead of the longest match?**  
 A: Use the cycle function (Shift hotkey by default).
