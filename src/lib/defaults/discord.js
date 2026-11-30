@@ -17,7 +17,20 @@ export const PRESENCE_DETAILS = {
   settingsDetails: "Editing Settings",
   dictionaryDetails: "Browsing the dictionary",
   reviewDetailsWords: "Reviewing words",
-  reviewDetailsSentences: "Reviewing sentences"
+  reviewDetailsSentences: "Reviewing sentences",
+  reviewDashboardDetails: "Browsing reviews",
+  lookupDetails: "Looking up words",
+  logDetails: "Browsing reading log"
+};
+
+/** Second-line labels for the dictionary's tabs. @type {Record<string, string>} */
+export const PRESENCE_DICTIONARY_TABS = {
+  words: "Words tab",
+  sentences: "Sentences tab",
+  names: "Names tab",
+  frequent: "Frequently looked up",
+  lookup: "Lookup tab",
+  review: "Review tab"
 };
 
 export const PRESENCE_DEFAULTS = {

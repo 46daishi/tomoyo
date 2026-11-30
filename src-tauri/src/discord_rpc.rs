@@ -29,6 +29,25 @@ impl Drop for DiscordState {
     }
 }
 
+/// Discord caps activity text fields (`details`, `state`, asset text) at 128
+/// characters; longer values are rejected by the client.
+const DISCORD_TEXT_LIMIT: usize = 128;
+
+fn clamp_text(value: Option<String>) -> Option<String> {
+    value.and_then(|text| {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.chars().take(DISCORD_TEXT_LIMIT).collect())
+        }
+    })
+}
+
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.filter(|text| !text.trim().is_empty())
+}
+
 #[tauri::command]
 pub fn connect_discord(state: State<DiscordState>, client_id: String) -> Result<(), String> {
     let mut lock = state.client.lock().unwrap();
@@ -58,6 +77,15 @@ pub fn update_discord_presence(
     start_timestamp: Option<i64>,
     end_timestamp: Option<i64>,
 ) -> Result<(), String> {
+    // Keep every field within Discord's limits and drop empty values so the
+    // client never receives an invalid activity payload.
+    let details = clamp_text(details);
+    let status = clamp_text(status);
+    let large_text = clamp_text(large_text);
+    let small_text = clamp_text(small_text);
+    let large_image = non_empty(large_image);
+    let small_image = non_empty(small_image);
+
     let mut client_lock = state.client.lock().unwrap();
 
     if let Some(client) = client_lock.as_mut() {

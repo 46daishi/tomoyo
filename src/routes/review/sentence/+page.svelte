@@ -5,10 +5,11 @@
     import ActionButton from '$lib/components/ActionButton.svelte';
     import { ICONS } from '$lib/icons';
     import { loadSettings } from '$lib/settings.js';
+    import { getDb } from '$lib/db';
     import { getSentenceReviewPool } from '$lib/dictionary.js';
     import { getReviewWeighting, startReviewSession, endReviewSession, logReviewedItem } from '$lib/reviewStats.js';
     import InteractiveSentenceText from '$lib/components/InteractiveSentenceText.svelte';
-    import { setReviewProgress } from '$lib/stores/presence.svelte.js';
+    import { setReviewProgress, setReviewMediaTitle } from '$lib/stores/presence.svelte.js';
     
     const mediaId = page.url.searchParams.get('media') ? Number(page.url.searchParams.get('media')) : null;
 
@@ -57,6 +58,20 @@
         queue = weightedSample(pool, weights, n);
     }
 
+    async function loadReviewMediaTitle() {
+        if (mediaId == null) {
+            setReviewMediaTitle(null);
+            return;
+        }
+        try {
+            const db = await getDb();
+            const rows = await db.select('SELECT title FROM media WHERE id = $1', [mediaId]);
+            setReviewMediaTitle(rows[0]?.title ?? null);
+        } catch {
+            setReviewMediaTitle(null);
+        }
+    }
+
     function formatDuration(seconds) {
         const m = Math.floor(seconds / 60);
         const s = Math.round(seconds % 60);
@@ -91,7 +106,7 @@
         index -= 1;
         translationOpen = false;
         setReviewProgress(queue.length > 0
-          ? `${index + 1}/${queue.length} reviewed`
+          ? `${index}/${queue.length} reviewed`
           : null);
     }
 
@@ -104,6 +119,7 @@
             perReviewSeconds: queue.length > 0 ? totalSeconds / queue.length : 0,
         };
         done = true;
+        setReviewProgress(null);
     }
 
     async function handleExit() {
@@ -124,6 +140,7 @@
     onMount(async () => {
         startTime = Date.now();
         await loadQueue();
+        await loadReviewMediaTitle();
         sessionId = await startReviewSession('sentence', mediaId);
         setReviewProgress(queue.length > 0
             ? `${index}/${queue.length} reviewed`
@@ -133,6 +150,7 @@
     onDestroy(() => {
         if (sessionId && !done) endReviewSession(sessionId);
         setReviewProgress(null);
+        setReviewMediaTitle(null);
     });
 </script>
 

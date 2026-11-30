@@ -360,7 +360,7 @@
     onAction={() => goto(`/lookup`)} 
   />
   <ActionButton 
-    icon={ICONS.book_open} 
+    icon={ICONS.cards} 
     variant="secondary" 
     size="small" 
     onAction={() => goto(`/review?media=${mediaId}`)} 

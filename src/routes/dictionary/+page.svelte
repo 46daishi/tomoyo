@@ -1,6 +1,6 @@
 <script>
     import { page } from '$app/state';
-    import { onMount } from 'svelte';
+    import { onMount, onDestroy } from 'svelte';
     import { getWords, getMediaTagColors, getSentencesForWord, getAllSentences, updateSentenceTranslation, getLookupCounts, updateWordStatus, mineWordWithTags, deleteSentence, deleteWord, updateWordNotes, getReviewPool, getSentenceReviewPool, parseDefinitions, clearDictionaryData, getDictionaryWordCount, getKnownWordsMap, getWordImages } from '$lib/dictionary.js';
     import { getFrequentUnknownWords, getMediaTagsForWordIds, getMediaIdsForWordIds, dismissUnknownWords } from '$lib/lookupEvents.js';
     import { getEntryDisplayTags, lookupAtPosition, searchDictionary } from '$lib/lookup.js';
@@ -12,6 +12,7 @@
     import StatusMenu from '$lib/components/StatusMenu.svelte';
     import { ICONS } from '$lib/icons';
     import { loadSettings } from '$lib/settings';
+    import { setDictionaryTab } from '$lib/stores/presence.svelte.js';
     import { confirm } from '@tauri-apps/plugin-dialog';
     import { getNames, updateName, deleteName } from '$lib/names.js';
     import { STATUS_LEVELS, statusLevelColor, resolveStatusLevels } from '$lib/constants';
@@ -49,6 +50,14 @@
     let sentencesByWord = $state({});
 
     let activeTab = $state('words'); // 'words' | 'sentences' | 'names' | 'frequent' | 'review'
+
+    // Publish the active tab so Discord Rich Presence can show which view is open.
+    $effect(() => {
+        setDictionaryTab(activeTab);
+    });
+
+    onDestroy(() => setDictionaryTab(null));
+
     let viewMode = $state('card'); // 'card' | 'grid' | 'list'
     let expandedTranslations = $state(new Set());
     let allSentences = $state([]);
