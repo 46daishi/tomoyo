@@ -2,7 +2,7 @@
     import { lookupKanji } from '$lib/lookup.js';
     import { distributeFurigana } from '$lib/furigana.js';
 
-    /** @typedef {{ character: string, frequency: number | null, meanings: string[], on: string[], kun: string[], examples: { spelling: string, reading: string, definitions: string[] }[] }} KanjiInfo */
+    /** @typedef {{ character: string, frequency: number | null, meanings: string[], on: string[], kun: string[], components: { text: string, meanings: string[] }[], examples: { spelling: string, reading: string, definitions: string[] }[] }} KanjiInfo */
 
     /** @type {{ text?: string, items?: KanjiInfo[] | null, variant?: 'tooltip' | 'page' }} */
     let { text = '', items = null, variant = 'tooltip' } = $props();
@@ -74,8 +74,9 @@
                             title="Frequency rank — lower is more common"
                         >{kanji.frequency != null ? `#${kanji.frequency}` : '—'}</span>
                     </div>
-                    <div class="kanji-info">
-                        {#if kanji.meanings.length > 0}
+
+                        <div class="kanji-info">
+                            {#if kanji.meanings.length > 0}
                             <div class="kanji-meanings">{kanji.meanings.join('; ')}</div>
                         {/if}
                         {#if kanji.on.length > 0}
@@ -95,6 +96,11 @@
                         {/if}
                     </div>
                 </div>
+                <div class="kanji-components" style="margin-top: 0.2rem; font-size: 0.85rem; color: var(--theme-textSecondary); display: flex; flex-wrap: wrap; gap: 0.2rem;">
+                            {#each kanji.components as comp}
+                                <span class="kanji-component">{comp.character}</span>
+                            {/each}
+                        </div>
                 {#if kanji.examples.length > 0}
                     {#if variant === 'page'}
                         <div class="kanji-examples-label">Examples</div>
@@ -375,4 +381,59 @@
         color: var(--theme-text, #f6f6f6);
         font-size: 1rem;
     }
-</style>
+.kanji-components .kanji-component {
+        font-size: 0.85rem;
+        color: var(--theme-textSecondary);
+        margin-right: 0.1rem;
+    }
+
+    .kanji-components .kanji-component:nth-child(3n) {
+        margin-right: 0;
+        clear: left;
+    }
+
+    .kanji-components .kanji-component::after {
+        content: ", ";
+    }
+
+    .kanji-components .kanji-component:last-child::after {
+        content: "";
+    }
+
+
+    .kanji-components {
+        clear: both;
+        margin-top: 0.2rem;
+    }
+
+    .kanji-component {
+        display: block;
+        font-size: 0.85rem;
+        color: var(--theme-textSecondary);
+        margin: 0.1rem 0;
+    }
+
+    .kanji-component:not(:last-child)::after {
+        content: ", ";
+    }
+
+    /* Force components to drop below the glyph in kanji head */
+    .kanji-head .kanji-components {
+        clear: both;
+        /* Also ensure it takes full width and drops */
+        flex-basis: 100%;
+        order: 100;
+    }
+
+    /* Make the glyph and frequency stay in their flex positions */
+    .kanji-head > *:not(.kanji-components) {
+        align-self: auto;
+    }
+
+    /* Make components appear below the glyph by using order and negative margin */
+    .kanji-head .kanji-components {
+        /* This pushes it to the "next line" in flex */
+        align-self: stretch;
+        margin-top: calc(100% + 4px);  /* Push below the head */
+        clear: both;
+    }</style>

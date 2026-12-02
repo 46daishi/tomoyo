@@ -22,6 +22,10 @@ pub(crate) struct KanjiEntry {
     pub(crate) on: Vec<String>,
     #[serde(default)]
     pub(crate) kun: Vec<String>,
+    /// Visual components from KRADFILE, in drawing order. The kanji itself
+    /// is omitted, so self-contained radicals like 水 have none.
+    #[serde(default)]
+    pub(crate) c: Vec<String>,
     /// Newspaper frequency rank (lower is more common). Absent for kanji
     /// outside the frequency table.
     #[serde(default)]
@@ -201,6 +205,12 @@ pub(crate) struct KanjiExample {
     pub(crate) definitions: Vec<String>,
 }
 
+#[derive(serde::Serialize, Debug)]
+pub(crate) struct KanjiComponent {
+    pub(crate) character: String,
+    pub(crate) meanings: Vec<String>,
+}
+
 #[derive(serde::Serialize)]
 pub(crate) struct KanjiInfo {
     pub(crate) character: String,
@@ -208,6 +218,7 @@ pub(crate) struct KanjiInfo {
     pub(crate) meanings: Vec<String>,
     pub(crate) on: Vec<String>,
     pub(crate) kun: Vec<String>,
+    pub(crate) components: Vec<KanjiComponent>,
     pub(crate) examples: Vec<KanjiExample>,
 }
 
@@ -320,6 +331,83 @@ fn reading_match_rank(entry: &KanjiEntry, query: &str) -> Option<(u8, usize)> {
     prefix.map(|index| (1, index))
 }
 
+/// KRADFILE uses a handful of shapes that KANJIDIC either lacks or describes
+/// only as a radical. These glosses are what the shape is normally called in
+/// a component breakdown.
+const COMPONENT_GLOSSES: &[(&str, &[&str])] = &[
+    ("⺅", &["person"]),
+    ("⺌", &["small"]),
+    ("⺹", &["old"]),
+    ("⺾", &["grass"]),
+    ("⻏", &["village"]),
+    ("⻖", &["mound"]),
+    ("ノ", &["slash"]),
+    ("ハ", &["eight"]),
+    ("ヨ", &["snout"]),
+    ("｜", &["vertical line"]),
+    ("丿", &["slash"]),
+    ("亅", &["hook"]),
+    ("𠆢", &["person"]),
+    ("辶", &["movement"]),
+    ("彳", &["walk", "going"]),
+    ("冖", &["cover"]),
+    ("冫", &["ice"]),
+    ("厂", &["cliff"]),
+    ("厶", &["private"]),
+    ("尢", &["lame"]),
+    ("夂", &["winter"]),
+    ("頁", &["head"]),
+];
+
+/// Strips KANJIDIC's "radical (no. N)" suffix so the hover text is the
+/// meaning rather than a dictionary cross-reference. The "or ..." branch is
+/// dropped too: "spoon or katakana hi radical" becomes "spoon".
+fn clean_component_meaning(meaning: &str) -> Option<String> {
+    let mut text = meaning.trim();
+    if let Some(index) = text.find(" radical") {
+        text = text[..index].trim();
+        if let Some(index) = text.find(" or ") {
+            text = text[..index].trim();
+        }
+    }
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn component_meanings(entry: &KanjiEntry) -> Vec<String> {
+    let mut meanings = Vec::new();
+    for meaning in &entry.m {
+        let Some(meaning) = clean_component_meaning(meaning) else {
+            continue;
+        };
+        if !meanings.contains(&meaning) {
+            meanings.push(meaning);
+        }
+        if meanings.len() == 2 {
+            break;
+        }
+    }
+    meanings
+}
+
+fn component_info(state: &KanjidicState, character: &str) -> KanjiComponent {
+    let meanings = COMPONENT_GLOSSES
+        .iter()
+        .find(|(glyph, _)| *glyph == character)
+        .map(|(_, meanings)| meanings.iter().map(|m| (*m).to_string()).collect())
+        .or_else(|| {
+            state
+                .entries
+                .get(character)
+                .map(|entry| component_meanings(entry))
+        })
+        .unwrap_or_default();
+
+    KanjiComponent {
+        character: character.to_string(),
+        meanings,
+    }
+}
+
 fn kanji_info(
     state: &KanjidicState,
     character: char,
@@ -353,6 +441,9 @@ fn kanji_info(
             .unwrap_or_default(),
         on: entry.map(|e| e.on.clone()).unwrap_or_default(),
         kun: entry.map(|e| e.kun.clone()).unwrap_or_default(),
+        components: entry
+            .map(|e| e.c.iter().map(|c| component_info(state, c)).collect())
+            .unwrap_or_default(),
         examples: example_words(state, character, per_kanji),
     }
 }
