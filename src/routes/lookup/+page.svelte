@@ -2,7 +2,7 @@
     import { onMount } from 'svelte';
     import { confirm } from '@tauri-apps/plugin-dialog';
     import { getWords, getKnownWordsMap, getWordImages, updateWordStatus, mineWordWithTags, deleteWord, parseDefinitions } from '$lib/dictionary.js';
-    import { getEntryDisplayTags, searchDictionary } from '$lib/lookup.js';
+    import { getEntryDisplayTags, searchDictionary, searchKanji } from '$lib/lookup.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import { distributeFurigana } from '$lib/furigana.js';
     import { loadSettings } from '$lib/settings';
@@ -13,8 +13,11 @@
     import StatusMenu from '$lib/components/StatusMenu.svelte';
     import WordImageButton from '$lib/components/WordImageButton.svelte';
     import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
+    import LookupTabs from '$lib/components/LookupTabs.svelte';
+    import LookupKanjiPanel from '$lib/components/LookupKanjiPanel.svelte';
     import Toast from '$lib/components/Toast.svelte';
 
+    /** @typedef {{ character: string, frequency: number | null, meanings: string[], on: string[], kun: string[], examples: { spelling: string, reading: string, definitions: string[] }[] }} KanjiInfo */
 
     let settings = $state(/** @type {Record<string, any> | null} */ (null));
     let toastMessage = $state(null);
@@ -28,12 +31,24 @@
     let lookupResults = $state(/** @type {Array<Record<string, any>>} */ ([]));
     let lookupLoading = $state(false);
     let lookupSearched = $state(false);
+    let lookupSearchedQuery = $state('');
+    let lookupActiveTab = $state(/** @type {'words' | 'kanji'} */ ('words'));
+    let lookupKanjiResults = $state(/** @type {KanjiInfo[]} */ ([]));
     let lookupKnownWords = $state(new Map());
     let lookupWordImages = $state(/** @type {Record<number, string | null>} */ ({}));
     let lookupStatusMenu = $state(/** @type {{ x: number, y: number, wordId: number, current: number } | null} */ (null));
     let lookupRequestId = 0;
     let lookupDebounceTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
     const LOOKUP_RESULT_LIMIT = 100;
+    const LOOKUP_KANJI_LIMIT = 50;
+
+    let lookupHasWords = $derived(lookupResults.length > 0);
+    let lookupHasKanji = $derived(lookupKanjiResults.length > 0);
+    // Tabs only exist when both sides have something to show; otherwise the
+    // single non-empty panel is rendered directly (same rule as the tooltip).
+    let lookupEffectiveTab = $derived(
+        lookupHasWords && lookupHasKanji ? lookupActiveTab : lookupHasKanji ? 'kanji' : 'words'
+    );
 
     function autofocus(node) {
         queueMicrotask(() => node.focus());
@@ -162,6 +177,7 @@
     $effect(() => {
         const query = lookupQuery;
         const requestId = ++lookupRequestId;
+        lookupActiveTab = 'words';
 
         if (lookupDebounceTimer) {
             clearTimeout(lookupDebounceTimer);
@@ -170,7 +186,9 @@
 
         if (!query.trim()) {
             lookupResults = [];
+            lookupKanjiResults = [];
             lookupSearched = false;
+            lookupSearchedQuery = '';
             lookupLoading = false;
             lookupWordImages = {};
             lookupStatusMenu = null;
@@ -180,9 +198,17 @@
         lookupLoading = true;
         lookupDebounceTimer = setTimeout(async () => {
             try {
-                const results = await searchDictionary(query.trim(), LOOKUP_RESULT_LIMIT);
+                const trimmed = query.trim();
+                // The Kanji tab is its own KANJIDIC search, not a view of the
+                // word results, so both searches run for every query.
+                const [results, kanji] = await Promise.all([
+                    searchDictionary(trimmed, LOOKUP_RESULT_LIMIT),
+                    searchKanji(trimmed, 3, LOOKUP_KANJI_LIMIT).catch(() => []),
+                ]);
                 if (requestId !== lookupRequestId) return;
                 lookupResults = results;
+                lookupKanjiResults = kanji;
+                lookupSearchedQuery = trimmed;
                 lookupSearched = true;
                 lookupStatusMenu = null;
                 await loadLookupImages(results, requestId);
@@ -214,8 +240,8 @@
             <input
                 class="modal-input lookup-search-input"
                 type="text"
-                placeholder="Search the whole JMDict — word, reading, or English definition"
-                aria-label="Search JMDict"
+                placeholder="Search words and kanji — spelling, reading, kanji, or English meaning"
+                aria-label="Search words and kanji"
                 bind:value={lookupQuery}
                 use:autofocus
                 spellcheck="false"
@@ -225,17 +251,27 @@
 
     {#if !lookupSearched && !lookupLoading}
         <p class="empty-notice">
-            Type a word, reading, or English definition to search all of JMDict.
+            Type a word, reading, kanji, or English meaning to search.
         </p>
     {:else if lookupLoading}
-        <p class="empty-notice">Searching JMDict…</p>
-    {:else if lookupResults.length === 0}
-        <p class="empty-notice">No dictionary entries found for “{lookupQuery.trim()}”.</p>
+        <p class="empty-notice">Searching…</p>
     {:else}
-        <p class="lookup-count">
-            {lookupResults.length}{lookupResults.length >= LOOKUP_RESULT_LIMIT ? '+' : ''} result{lookupResults.length === 1 ? '' : 's'}
-        </p>
-        <div class="word-list">
+        <div class="lookup-tabs-row">
+            <LookupTabs
+                visible={lookupHasWords && lookupHasKanji}
+                activeTab={lookupEffectiveTab}
+                onSelect={(tab) => (lookupActiveTab = tab)}
+            />
+        </div>
+        {#if lookupEffectiveTab === 'kanji'}
+            <LookupKanjiPanel items={lookupKanjiResults} variant="page" />
+        {:else if lookupResults.length === 0}
+            <p class="empty-notice">No dictionary entries found for “{lookupSearchedQuery}”.</p>
+        {:else}
+            <p class="lookup-count">
+                {lookupResults.length}{lookupResults.length >= LOOKUP_RESULT_LIMIT ? '+' : ''} result{lookupResults.length === 1 ? '' : 's'}
+            </p>
+            <div class="word-list">
             {#each lookupResults as entry (entry.id)}
                 {@const primarySpelling = entry.spellings[0] ?? entry.readings[0] ?? ''}
                 {@const primaryReading = entry.readings[0] ?? ''}
@@ -336,7 +372,8 @@
                     <div class="word-definitions">{entry.definitions.join('; ')}</div>
                 </div>
             {/each}
-        </div>
+            </div>
+        {/if}
     {/if}
     <Toast message={toastMessage} />
 </main>
@@ -485,6 +522,10 @@
         display: flex;
         align-items: center;
         gap: 0.75rem;
+    }
+
+    .lookup-tabs-row {
+        margin-top: 1.25rem;
     }
 
     .lookup-search-field {

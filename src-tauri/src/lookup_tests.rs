@@ -646,6 +646,23 @@
                 .any(|e| e.definitions.iter().any(|d| d.contains("to eat"))),
             "definition search should reach entries defining 'to eat'"
         );
+
+        // Raw substring matching used to rank entries merely containing
+        // "eat" inside another word (great/create/death/features) above the
+        // actual verb 食べる.
+        let word = h.index.search("eat", 20);
+        assert_eq!(
+            word.first().and_then(|e| e.spellings.first()).map(String::as_str),
+            Some("食べる"),
+            "definition search for 'eat' should lead with 食べる, got {:?}",
+            word.iter().map(|e| e.spellings.first().cloned()).collect::<Vec<_>>()
+        );
+        assert!(
+            !word
+                .iter()
+                .any(|e| e.spellings.first().map_or(false, |s| s == "顔" || s == "後")),
+            "whole-word definition search must not match 顔/後 for 'eat'"
+        );
     }
 
 

@@ -12,6 +12,9 @@ const SEARCH_EXACT_READING: u8 = 1;
 const SEARCH_PREFIX: u8 = 2;
 const SEARCH_CONTAINS: u8 = 3;
 const SEARCH_DEFINITION: u8 = 4;
+// Definition matches add their gloss index, capped so every definition
+// match still sorts after every headword match (which rank 0–3).
+const MAX_DEFINITION_RANK_OFFSET: usize = 24;
 
 pub(crate) struct DictionaryIndex {
     pub(crate) by_text: HashMap<String, Vec<Arc<DictEntry>>>,
@@ -35,8 +38,11 @@ fn bigrams(text: &str) -> Vec<String> {
     chars.windows(2).map(|w| w.iter().collect()).collect()
 }
 
-/// ASCII-only case-insensitive substring test for English definition search.
-fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+/// ASCII-only, case-insensitive whole-word test for English definition
+/// search. `needle` must be delimited by non-alphanumeric bytes (or the
+/// string edges), so "eat" matches "to eat" but not "great", "create",
+/// "death", or "features".
+pub(crate) fn contains_ascii_word(haystack: &str, needle: &str) -> bool {
     let needle = needle.as_bytes();
     if needle.is_empty() {
         return true;
@@ -47,7 +53,25 @@ fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
     }
     haystack
         .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle))
+        .enumerate()
+        .any(|(start, window)| {
+            window.eq_ignore_ascii_case(needle)
+                && (start == 0 || !haystack[start - 1].is_ascii_alphanumeric())
+                && (start + needle.len() == haystack.len()
+                    || !haystack[start + needle.len()].is_ascii_alphanumeric())
+        })
+}
+
+/// Ranks an English-definition match by where it occurs in the gloss list.
+/// Primary senses ("to eat" as sense 0 of 食べる) outrank a match buried in a
+/// long sense list ("to eat" as sense 24 of 遣る), so definition search does
+/// not just return the most common word that happens to have a matching
+/// minor sense.
+fn definition_search_rank(definitions: &[String], query: &str) -> Option<u8> {
+    let index = definitions
+        .iter()
+        .position(|definition| contains_ascii_word(definition, query))?;
+    Some(SEARCH_DEFINITION + index.min(MAX_DEFINITION_RANK_OFFSET) as u8)
 }
 
 /// Best search rank for an entry's headwords. Latin forms are compared
@@ -218,12 +242,8 @@ impl DictionaryIndex {
                 if seen.contains(id) {
                     continue;
                 }
-                if entry
-                    .definitions
-                    .iter()
-                    .any(|d| contains_ascii_case_insensitive(d, &definition_query))
-                {
-                    scored.push((SEARCH_DEFINITION, Arc::clone(entry)));
+                if let Some(rank) = definition_search_rank(&entry.definitions, &definition_query) {
+                    scored.push((rank, Arc::clone(entry)));
                 }
             }
         }
@@ -282,4 +302,34 @@ pub(crate) fn find_containing(query: &str, index: &DictionaryIndex, limit: usize
     results.truncate(limit);
     
     results.into_iter().map(|(e, _)| e).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn definition_search_requires_whole_words() {
+        assert!(contains_ascii_word("to eat", "eat"));
+        assert!(contains_ascii_word("EAT; consume", "eat"));
+        assert!(contains_ascii_word("(eat) heartily", "eat"));
+        assert!(!contains_ascii_word("great", "eat"));
+        assert!(!contains_ascii_word("creates a noun", "eat"));
+        assert!(!contains_ascii_word("after one's death", "eat"));
+        assert!(!contains_ascii_word("(facial) features", "eat"));
+        // Whole-word search deliberately ignores inflected forms; those have
+        // their own dictionary forms in JMdict glosses.
+        assert!(!contains_ascii_word("eating", "eat"));
+    }
+
+    #[test]
+    fn definition_rank_prefers_earlier_glosses() {
+        let primary = vec!["to eat".to_string(), "to live on".to_string()];
+        let minor = vec!["to do".to_string(), "to send".to_string(), "to eat".to_string()];
+
+        let primary_rank = definition_search_rank(&primary, "eat").unwrap();
+        let minor_rank = definition_search_rank(&minor, "eat").unwrap();
+        assert!(primary_rank < minor_rank);
+        assert_eq!(definition_search_rank(&["to cut".to_string()], "eat"), None);
+    }
 }

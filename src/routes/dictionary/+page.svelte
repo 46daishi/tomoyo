@@ -6,6 +6,7 @@
     import { getEntryDisplayTags, lookupAtPosition, searchDictionary } from '$lib/lookup.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import { distributeFurigana } from '$lib/furigana.js';
+    import { containsKanji } from '$lib/kanji.js';
     import { getDb } from '$lib/db';
     import ActionButton from '$lib/components/ActionButton.svelte';
     import SelectInput from '$lib/components/SelectInput.svelte';
@@ -24,6 +25,7 @@
     import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
     import Toast from '$lib/components/Toast.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
+    import LookupKanjiPanel from '$lib/components/LookupKanjiPanel.svelte';
 
     const TABS = ['words', 'sentences', 'names', 'frequent'];
 
@@ -98,6 +100,7 @@
 
     let showCustomReviewModal = $state(false);
     let showImportModal = $state(false);
+    let kanjiSpelling = $state('');
 
     // Words track the theme primary, sentences the theme accent, so the
     // distinction follows every theme (dark and light) instead of fixed
@@ -167,6 +170,30 @@
             sentencesByWord = { ...sentencesByWord, [wordId]: sentences };
         }
     }
+
+    /**
+     * Open the kanji detail modal for a word without leaving the dictionary,
+     * so the current page, filters, and view mode are preserved.
+     * @param {string} spelling
+     */
+    function openKanjiInfo(spelling) {
+        if (!spelling) return;
+        kanjiSpelling = spelling;
+    }
+
+    function closeKanjiInfo() {
+        kanjiSpelling = '';
+    }
+
+    $effect(() => {
+        if (!kanjiSpelling) return;
+        /** @param {KeyboardEvent} event */
+        const onKeydown = (event) => {
+            if (event.key === 'Escape') closeKanjiInfo();
+        };
+        window.addEventListener('keydown', onKeydown);
+        return () => window.removeEventListener('keydown', onKeydown);
+    });
 
     function splitHighlighted(sentence) {
         const s = sentence?.sentence_text ?? '';
@@ -542,6 +569,7 @@
             .sort((a, b) => b.count - a.count);
 
         const total = ranked.length;
+        /** @type {Record<number, { count: number, color: string }>} */
         const meta = {};
         if (total === 0) return meta;
 
@@ -968,6 +996,8 @@
             <div class="word-list" class:word-grid={viewMode === 'grid'} class:word-list-view={viewMode === 'list'}>
                 {#each pagedWords as word (word.id)}
                     {@const furigana = distributeFurigana(word.spelling ?? '', word.reading ?? '')}
+                    {@const lookupMeta = lookupFrequencyMeta[word.id]}
+                    {@const hasKanji = containsKanji(word.spelling ?? '')}
                     <div class="word-card" class:list-view={viewMode === 'list'}>
                         <button
                             type="button"
@@ -989,10 +1019,23 @@
                                 onClose={closeStatusMenu}
                             />
                         {/if}
-                        {#if lookupFrequencyMeta[word.id]}
-                            <div class="lookup-badge" style={`--badge-color: ${lookupFrequencyMeta[word.id].color}`}>
-                                <span class="lookup-badge-count">{lookupFrequencyMeta[word.id].count}</span>
-                                <span class="lookup-badge-icon">{@html ICONS.magnify}</span>
+                        {#if lookupMeta || hasKanji}
+                            <div class="word-card-actions">
+                                {#if lookupMeta}
+                                    <div class="lookup-badge" style={`--badge-color: ${lookupMeta.color}`}>
+                                        <span class="lookup-badge-count">{lookupMeta.count}</span>
+                                        <span class="lookup-badge-icon">{@html ICONS.magnify}</span>
+                                    </div>
+                                {/if}
+                                {#if hasKanji}
+                                    <button
+                                        type="button"
+                                        class="kanji-info-btn"
+                                        title={`Kanji in ${word.spelling}`}
+                                        aria-label={`Show kanji information for ${word.spelling}`}
+                                        onclick={() => openKanjiInfo(word.spelling)}
+                                    >漢</button>
+                                {/if}
                             </div>
                         {/if}
                         
@@ -1207,10 +1250,22 @@
                             {@const forms = spellingChoices(item.entry, item.surfaceText)}
                     {@const fSpelling = item.entry.spellings?.[0] ?? item.surfaceText}
                     {@const fFurigana = distributeFurigana(fSpelling, item.entry.readings?.[0] ?? '')}
+                    {@const fHasKanji = containsKanji(fSpelling)}
                     <div class="word-card frequent-card" class:list-view={viewMode === 'list'}>
-                        <div class="lookup-badge frequent-badge">
-                            <span class="lookup-badge-count">{item.count}</span>
-                            <span class="lookup-badge-icon">{@html ICONS.magnify}</span>
+                        <div class="word-card-actions">
+                            <div class="lookup-badge frequent-badge">
+                                <span class="lookup-badge-count">{item.count}</span>
+                                <span class="lookup-badge-icon">{@html ICONS.magnify}</span>
+                            </div>
+                            {#if fHasKanji}
+                                <button
+                                    type="button"
+                                    class="kanji-info-btn"
+                                    title={`Kanji in ${fSpelling}`}
+                                    aria-label={`Show kanji information for ${fSpelling}`}
+                                    onclick={() => openKanjiInfo(fSpelling)}
+                                >漢</button>
+                            {/if}
                         </div>
                         <div class="word-main">
                             {#if viewMode === 'list' || !fFurigana.some((s) => s.reading)}
@@ -1347,6 +1402,45 @@
         {/if}
     </div>
     <WordImportModal bind:show={showImportModal} onImported={handleImportDone} />
+
+    {#if kanjiSpelling}
+        <div
+            class="modal-overlay"
+            role="presentation"
+            onclick={(e) => {
+                if (e.target === e.currentTarget) closeKanjiInfo();
+            }}
+            onkeydown={(e) => {
+                if (e.key === 'Escape') closeKanjiInfo();
+            }}
+        >
+            <div
+                class="modal kanji-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="kanji-modal-title"
+                tabindex="-1"
+            >
+                <div class="kanji-modal-header">
+                    <div>
+                        <h2 class="modal-title" id="kanji-modal-title">
+                            Kanji in <span class="kanji-modal-word">{kanjiSpelling}</span>
+                        </h2>
+                    </div>
+                    <button
+                        type="button"
+                        class="kanji-modal-close"
+                        aria-label="Close"
+                        title="Close"
+                        onclick={closeKanjiInfo}
+                    >{@html ICONS.close}</button>
+                </div>
+                <div class="kanji-modal-body">
+                    <LookupKanjiPanel text={kanjiSpelling} variant="page" />
+                </div>
+            </div>
+        </div>
+    {/if}
 </main>
 
 <style>
@@ -1615,6 +1709,20 @@
         width: 8em;
     }
 
+    .word-list.word-list-view .word-card-actions {
+        grid-column: 1;
+        position: static;
+        align-items: center;
+        justify-self: start;
+        gap: 0.15rem;
+    }
+
+    .word-list.word-list-view .kanji-info-btn {
+        width: 1rem;
+        height: 1rem;
+        font-size: 0.8rem;
+    }
+
     .word-list.word-list-view .lookup-badge {
         grid-column: 1;
         position: static;
@@ -1854,6 +1962,54 @@
         font-size: 0.7rem;
         font-weight: 600;
         color: var(--tag-color, #89b4fa);
+    }
+
+    .word-card-actions {
+        position: absolute;
+        top: 0.75rem;
+        right: 0.9rem;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 0.3rem;
+        z-index: 1;
+    }
+
+    .word-card-actions .lookup-badge {
+        position: static;
+        padding: 0;
+    }
+
+    /* Keep the top-right badge/kanji rail from sitting on top of the word,
+       part of speech, or the first definition line. */
+    .word-card:not(.list-view) .word-card-actions ~ .word-main,
+    .word-card:not(.list-view) .word-card-actions ~ .entry-pos,
+    .word-card:not(.list-view) .word-card-actions ~ .word-definitions {
+        padding-right: 2rem;
+    }
+
+    .kanji-info-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.2rem;
+        height: 1.2rem;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--theme-text, #f6f6f6);
+        font-family: "Noto Sans JP", Inter, sans-serif;
+        font-size: 0.9rem;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        opacity: 0.9;
+        transition: color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .kanji-info-btn:hover {
+        color: var(--theme-primary, #36b7bd);
+        opacity: 1;
     }
 
     .lookup-badge {
@@ -2609,5 +2765,62 @@
         width: 100%;
         overflow: hidden;
         padding-bottom: 1rem;
+    }
+
+    .kanji-modal {
+        width: min(980px, 92vw);
+        max-width: min(980px, 92vw);
+        max-height: 86vh;
+        align-items: stretch;
+        gap: 1rem;
+        padding: 1.5rem;
+        overflow: hidden;
+    }
+
+    .kanji-modal-header {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        flex-shrink: 0;
+    }
+
+    .kanji-modal-header .modal-title {
+        text-align: left;
+        font-size: 1.15rem;
+    }
+
+    .kanji-modal-word {
+        font-family: "Noto Sans JP", Inter, sans-serif;
+        font-weight: 700;
+    }
+
+    .kanji-modal-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        margin-left: auto;
+        width: 2rem;
+        height: 2rem;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--theme-textSecondary, #b3b3b3);
+        font-family: "Symbols Nerd Font";
+        font-size: 0.85rem;
+        line-height: 1;
+        cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .kanji-modal-close:hover {
+        background: color-mix(in srgb, var(--theme-textSecondary, #b3b3b3) 15%, transparent);
+        color: var(--theme-text, #f6f6f6);
+    }
+
+    .kanji-modal-body {
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: 0.35rem;
     }
 </style>

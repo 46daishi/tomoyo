@@ -23,6 +23,28 @@ export async function getEntryDisplayTags(ids) {
 }
 
 /**
+ * KANJIDIC entries for every distinct kanji in `surface` (reading order),
+ * each with meanings, on/kun readings, and up to `examples` JMdict example
+ * words that contain it.
+ *
+ * @param {string} surface @param {number} [examples]
+ */
+export async function lookupKanji(surface, examples = 3) {
+    return await invoke('lookup_kanji', { surface, examples });
+}
+
+/**
+ * Searches KANJIDIC independently of the JMdict word search. Kanji queries
+ * resolve those characters; kana queries match readings; English queries
+ * match whole words in the kanji meanings. Results are ranked best-first.
+ *
+ * @param {string} query @param {number} [examples] @param {number} [limit]
+ */
+export async function searchKanji(query, examples = 3, limit = 50) {
+    return await invoke('search_kanji', { query, examples, limit });
+}
+
+/**
  * Searches the whole JMdict by spelling, reading, or English definition.
  * Returns entry objects shaped like `MatchSpan.entries`, ranked best-first.
  *

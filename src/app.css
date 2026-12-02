@@ -698,6 +698,7 @@ html[data-theme-mode="light"] .about-link,
 html[data-theme-mode="light"] .sw-icon,
 html[data-theme-mode="light"] .sw-count,
 html[data-theme-mode="light"] .tab-btn.active,
+html[data-theme-mode="light"] .lookup-tabs-btn.active,
 html[data-theme-mode="light"] .view-toggle-btn.active,
 html[data-theme-mode="light"] .translation-toggle-btn.active,
 html[data-theme-mode="light"] .count-badge {

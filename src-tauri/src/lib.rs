@@ -4,6 +4,7 @@ mod discord_rpc;
 mod settings;
 mod types;
 mod index;
+mod kanji;
 mod rank;
 mod rules;
 mod lookup;
@@ -178,6 +179,8 @@ pub fn run() {
             commands::lookup_exact,
             commands::search_dictionary,
             commands::entry_display_tags,
+            kanji::lookup_kanji,
+            kanji::search_kanji,
             get_settings, save_settings,
             commands::export_database,
             commands::import_database,
@@ -235,7 +238,20 @@ pub fn run() {
             })?;
             let entries: Vec<DictEntry> = serde_json::from_str(&jmdict_json)?;
             let dictionary_index = DictionaryIndex::build(entries);
+
+            // ── Kanji dictionary (KANJIDIC) — meanings and readings for the
+            // Kanji tab; example words come from the JMdict index above. ──
+            let kanjidic_path = resolve_resource(app.handle(), "resources/kanjidic.json")?;
+            let kanjidic_json = std::fs::read_to_string(&kanjidic_path).map_err(|e| {
+                std::io::Error::new(
+                    e.kind(),
+                    format!("{} (tried {})", e, kanjidic_path.display()),
+                )
+            })?;
+            let kanji_state = kanji::KanjidicState::load(&kanjidic_json, &dictionary_index)?;
+
             app.manage(DictState(dictionary_index));
+            app.manage(kanji_state);
             app.manage(DeconjRulesState(Deconjugator::build(include_str!(
                 "../resources/deconjugation_rules.json"
             ))));

@@ -6,10 +6,13 @@
     import { ICONS } from '$lib/icons';
     import { statusLevelColor, resolveStatusLevels } from '$lib/constants';
     import { getKnownWordsMap, updateWordStatus, getWordImages, deleteWord } from '$lib/dictionary.js';
+    import { containsKanji } from '$lib/kanji.js';
     import { distributeFurigana } from '$lib/furigana.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import WordImageButton from '$lib/components/WordImageButton.svelte';
     import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
+    import LookupTabs from '$lib/components/LookupTabs.svelte';
+    import LookupKanjiPanel from '$lib/components/LookupKanjiPanel.svelte';
 
     let { tooltipSpan, settings, tooltipX = null, tooltipY = null, tooltipMaxHeight = null, onMouseLeave, onMine, mineStatuses = {}, onStatusChanged, onDeleted, themeStyle = '' } = $props();
     
@@ -22,6 +25,17 @@
     let statusMenu = $state(null);
     let wordImages = $state({});
     let knownWordsRequestId = 0;
+    let activeTab = $state(/** @type {'words' | 'kanji'} */ ('words'));
+
+    let hasWords = $derived(
+        tooltipSpan.entries.length > 0 ||
+        (tooltipSpan.related_entries.length > 0 && !!settings?.show_related_entries)
+    );
+    let hasKanji = $derived(containsKanji(tooltipSpan.surface));
+    // Tabs only exist when both sides have something to show. A kana-only
+    // word stays on Words; a word with no dictionary entry shows Kanji
+    // directly instead of a lone, pointless tab.
+    let effectiveTab = $derived(hasWords && hasKanji ? activeTab : hasKanji ? 'kanji' : 'words');
 
     async function loadWordImages() {
         const span = tooltipSpan;
@@ -59,6 +73,13 @@
     $effect(() => {
         tooltipSpan;
         loadKnownWords();
+    });
+
+    // A new lookup starts on Words when both tabs are available; otherwise
+    // the single non-empty panel is shown directly.
+    $effect(() => {
+        tooltipSpan;
+        activeTab = 'words';
     });
 
     function getEntryStatus(entryId) {
@@ -196,6 +217,13 @@
         {/if}
     </div>
 
+    <LookupTabs
+        visible={hasWords && hasKanji}
+        activeTab={effectiveTab}
+        onSelect={(tab) => (activeTab = tab)}
+    />
+
+    {#if effectiveTab === 'words'}
     {#if tooltipSpan.entries.length > 0 || (tooltipSpan.related_entries.length > 0 && settings?.show_related_entries)}
         <ul class="tooltip-entries">
                         {#each [...tooltipSpan.entries, ...(settings?.show_related_entries ? tooltipSpan.related_entries : [])] as entry}
@@ -299,6 +327,9 @@
         </ul>
     {:else}
         <div class="tooltip-no-match">No dictionary entry found.</div>
+    {/if}
+    {:else}
+        <LookupKanjiPanel text={tooltipSpan.surface} />
     {/if}
 
     {#if statusMenu}
