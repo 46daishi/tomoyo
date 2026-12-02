@@ -5,7 +5,7 @@ export async function getNames({ mediaId = null } = {}) {
     const db = await getDb();
     if (mediaId == null) {
         return db.select(
-            `SELECT n.*, COALESCE(m.tag, m.title) as media_label
+            `SELECT n.*, COALESCE(m.tag, m.title) as media_label, m.color as media_color
              FROM names n
              LEFT JOIN media m ON m.id = n.media_id
              ORDER BY n.created_at DESC`

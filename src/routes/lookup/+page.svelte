@@ -249,13 +249,9 @@
         </div>
     </div>
 
-    {#if !lookupSearched && !lookupLoading}
-        <p class="empty-notice">
-            Type a word, reading, kanji, or English meaning to search.
-        </p>
-    {:else if lookupLoading}
+    {#if lookupLoading}
         <p class="empty-notice">Searching…</p>
-    {:else}
+    {:else if lookupSearched}
         <div class="lookup-tabs-row">
             <LookupTabs
                 visible={lookupHasWords && lookupHasKanji}

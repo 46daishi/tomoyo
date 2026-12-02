@@ -1383,7 +1383,10 @@
                                 </button>
                             {/if}
                             {#if !mediaFilter && entry.media_label}
-                                <span class="tag-pill">#{entry.media_label}</span>
+                                <span
+                                    class="tag-pill"
+                                    style={entry.media_color ? `--tag-color: ${entry.media_color}` : ''}
+                                >#{entry.media_label}</span>
                             {/if}
                         </div>
                     </div>

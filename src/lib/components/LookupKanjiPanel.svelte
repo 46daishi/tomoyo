@@ -290,6 +290,10 @@
         box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
     }
 
+    :global(html[data-theme-mode="light"]) .kanji-panel.rich .kanji-list > li:hover {
+        box-shadow: 0 6px 16px var(--theme-shadow, rgba(30, 40, 60, 0.15));
+    }
+
     .kanji-panel.rich .kanji-status {
         padding: 2rem 0;
         text-align: center;

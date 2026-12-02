@@ -768,6 +768,12 @@ html[data-theme-mode="light"] .pager-btn:hover:not(:disabled) {
     background: color-mix(in srgb, var(--theme-primary) 15%, var(--theme-surface));
 }
 
+/* Card hover lift is tuned for dark surfaces; the same black shadow reads
+   as a heavy smudge on light themes, so use their softer theme shadow. */
+html[data-theme-mode="light"] .word-card:hover {
+    box-shadow: 0 6px 16px var(--theme-shadow, rgba(30, 40, 60, 0.15));
+}
+
 /* Mini-mode reader: same inversion through its own veil. */
 html[data-theme-mode="light"] body.mini-mode .sentence-window {
     background: color-mix(in srgb, var(--theme-surface) 88%, transparent);
