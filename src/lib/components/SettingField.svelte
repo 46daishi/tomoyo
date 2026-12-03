@@ -4,6 +4,7 @@
     import HotkeyInput from '$lib/components/HotkeyInput.svelte';
     import MultiSelectInput from './MultiSelectInput.svelte';
     import AppImage from '$lib/components/AppImage.svelte';
+    import CustomTagsSettings from '$lib/components/CustomTagsSettings.svelte';
     import { statusLevelColor } from '$lib/constants.js';
 
     let { option, settings = $bindable(), onChange, onAction } = $props();
@@ -44,7 +45,7 @@
     }
 </script>
 
-<div class="setting-row" class:sub-row={option.subRow}>
+<div class="setting-row" class:sub-row={option.subRow} class:block-row={option.type === 'custom_tags'}>
     {#if option.type === 'placeholder'}
         <div class="placeholder-tab">
             {#if option.text}<p>{option.text}</p>{/if}
@@ -150,6 +151,8 @@
                     oninput={(e) => onChange(option.key, e.currentTarget.value)}
                 />
             </label>
+        {:else if option.type === 'custom_tags'}
+            <CustomTagsSettings />
         {/if}
     {/if}
 </div>
@@ -169,6 +172,12 @@
         padding: 0.7rem 0.9rem 1.1rem;
         background: color-mix(in srgb, var(--theme-surface, #2d2d2d) 50%, transparent);
         border-radius: 8px;
+    }
+
+    .setting-row.block-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.65rem;
     }
 
     .setting-label {

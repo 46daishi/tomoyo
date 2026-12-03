@@ -151,6 +151,12 @@ pub fn run() {
             sql: include_str!("../migrations/0020_word_freq_kana.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 21,
+            description: "custom_tags",
+            sql: include_str!("../migrations/0021_custom_tags.sql"),
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()

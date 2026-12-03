@@ -1,7 +1,9 @@
 <script>
     import { onMount } from 'svelte';
     import { confirm } from '@tauri-apps/plugin-dialog';
-    import { getWords, getKnownWordsMap, getWordImages, updateWordStatus, mineWordWithTags, deleteWord, parseDefinitions } from '$lib/dictionary.js';
+    import { getWords, getKnownWordsMap, getWordImages, getMediaTagColors, updateWordStatus, mineWordWithTags, deleteWord, parseDefinitions } from '$lib/dictionary.js';
+    import { getMediaTagsForWordIds } from '$lib/lookupEvents.js';
+    import { getCustomTagsForWordIds } from '$lib/customTags.js';
     import { getEntryDisplayTags, searchDictionary, searchKanji } from '$lib/lookup.js';
     import { formatPosTags } from '$lib/posLabels.js';
     import { distributeFurigana } from '$lib/furigana.js';
@@ -12,6 +14,7 @@
     import SelectInput from '$lib/components/SelectInput.svelte';
     import StatusMenu from '$lib/components/StatusMenu.svelte';
     import WordImageButton from '$lib/components/WordImageButton.svelte';
+    import WordCustomTags from '$lib/components/WordCustomTags.svelte';
     import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
     import LookupTabs from '$lib/components/LookupTabs.svelte';
     import LookupKanjiPanel from '$lib/components/LookupKanjiPanel.svelte';
@@ -36,6 +39,9 @@
     let lookupKanjiResults = $state(/** @type {KanjiInfo[]} */ ([]));
     let lookupKnownWords = $state(new Map());
     let lookupWordImages = $state(/** @type {Record<number, string | null>} */ ({}));
+    let lookupMediaTags = $state(/** @type {Record<number, string[]>} */ ({}));
+    let lookupMediaTagColors = $state(/** @type {Record<string, string>} */ ({}));
+    let lookupCustomTags = $state(/** @type {Record<number, any[]>} */ ({}));
     let lookupStatusMenu = $state(/** @type {{ x: number, y: number, wordId: number, current: number } | null} */ (null));
     let lookupRequestId = 0;
     let lookupDebounceTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
@@ -58,6 +64,10 @@
         lookupKnownWords = await getKnownWordsMap();
     }
 
+    /**
+     * @param {any[]} entries
+     * @param {number | null} [requestId]
+     */
     async function loadLookupImages(entries, requestId = null) {
         const ids = entries.map((entry) => entry.id);
         if (ids.length === 0) {
@@ -72,6 +82,56 @@
             if (requestId !== null && requestId !== lookupRequestId) return;
             lookupWordImages = {};
         }
+    }
+
+    /**
+     * @param {any[]} entries
+     * @param {number | null} [requestId]
+     */
+    async function loadLookupCustomTags(entries, requestId = null) {
+        const ids = entries.map((entry) => entry.id);
+        if (ids.length === 0) {
+            lookupCustomTags = {};
+            return;
+        }
+        try {
+            const tags = await getCustomTagsForWordIds(ids);
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupCustomTags = tags;
+        } catch {
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupCustomTags = {};
+        }
+    }
+
+    /**
+     * @param {any[]} entries
+     * @param {number | null} [requestId]
+     */
+    async function loadLookupMediaTags(entries, requestId = null) {
+        const ids = entries.map((entry) => entry.id);
+        if (ids.length === 0) {
+            lookupMediaTags = {};
+            return;
+        }
+        try {
+            const tags = await getMediaTagsForWordIds(ids);
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupMediaTags = tags;
+        } catch {
+            if (requestId !== null && requestId !== lookupRequestId) return;
+            lookupMediaTags = {};
+        }
+    }
+
+    /**
+     * @param {any} entry
+     * @returns {(next: any[]) => void}
+     */
+    function lookupTagsChanged(entry) {
+        return (next) => {
+            lookupCustomTags = { ...lookupCustomTags, [entry.id]: next };
+        };
     }
 
     function lookupMineButtonState(entryId) {
@@ -95,6 +155,8 @@
 
         lookupKnownWords = await getKnownWordsMap();
         await loadLookupImages(lookupResults);
+        await loadLookupCustomTags(lookupResults);
+        await loadLookupMediaTags(lookupResults);
 
         const reading = entry.readings[0];
         showToast(reading && reading !== label ? `Mined ${label} (${reading})` : `Mined ${label}`);
@@ -116,6 +178,16 @@
             const nextImages = { ...lookupWordImages };
             delete nextImages[entry.id];
             lookupWordImages = nextImages;
+        }
+        if (entry.id in lookupCustomTags) {
+            const nextTags = { ...lookupCustomTags };
+            delete nextTags[entry.id];
+            lookupCustomTags = nextTags;
+        }
+        if (entry.id in lookupMediaTags) {
+            const nextTags = { ...lookupMediaTags };
+            delete nextTags[entry.id];
+            lookupMediaTags = nextTags;
         }
         if (lookupStatusMenu?.wordId === entry.id) {
             lookupStatusMenu = null;
@@ -170,7 +242,10 @@
     }
 
     onMount(async () => {
-        settings = await loadSettings();
+        [settings, lookupMediaTagColors] = await Promise.all([
+            loadSettings(),
+            getMediaTagColors(),
+        ]);
         await loadLookupKnownWords();
     });
 
@@ -191,6 +266,8 @@
             lookupSearchedQuery = '';
             lookupLoading = false;
             lookupWordImages = {};
+            lookupMediaTags = {};
+            lookupCustomTags = {};
             lookupStatusMenu = null;
             return;
         }
@@ -211,7 +288,11 @@
                 lookupSearchedQuery = trimmed;
                 lookupSearched = true;
                 lookupStatusMenu = null;
-                await loadLookupImages(results, requestId);
+                await Promise.all([
+                    loadLookupImages(results, requestId),
+                    loadLookupCustomTags(results, requestId),
+                    loadLookupMediaTags(results, requestId),
+                ]);
             } finally {
                 if (requestId === lookupRequestId) {
                     lookupLoading = false;
@@ -359,11 +440,28 @@
                         </div>
                     </div>
 
-                    <div class="entry-meta">
+                    <div class="entry-type-row">
                         <div class="entry-freq">
                             <EntryFrequencyTags {entry} />
                         </div>
                         <div class="entry-pos">{formatPosTags(entry.pos)}</div>
+                    </div>
+                    <div class="entry-meta">
+                        {#each lookupMediaTags[entry.id] ?? [] as tag}
+                            <span
+                                class="tag-pill"
+                                style={lookupMediaTagColors[tag] ? `--tag-color: ${lookupMediaTagColors[tag]}` : ''}
+                            >#{tag}</span>
+                        {/each}
+                        {#if knownStatus != null}
+                            <WordCustomTags
+                                wordId={entry.id}
+                                tags={lookupCustomTags[entry.id] ?? []}
+                                hasAnyTags={(lookupMediaTags[entry.id] ?? []).length > 0}
+                                wordLabel={primarySpelling}
+                                onChanged={lookupTagsChanged(entry)}
+                            />
+                        {/if}
                     </div>
                     <div class="word-definitions">{entry.definitions.join('; ')}</div>
                 </div>
@@ -579,6 +677,32 @@
        chips sit under the spelling, while POS/frequency stay compact. */
     .lookup-card .entry-meta {
         margin-top: 0.45rem;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.6rem;
+    }
+
+    .lookup-card .entry-type-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        margin-top: 0.35rem;
+    }
+
+    .lookup-card .entry-type-row > .entry-pos,
+    .lookup-card .entry-type-row > .entry-freq {
+        margin-top: 0;
+    }
+
+    .lookup-card .tag-pill {
+        display: inline-flex;
+        align-items: center;
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--tag-color, #89b4fa);
+        line-height: 1.4;
     }
 
     .lookup-card .word-definitions {

@@ -340,6 +340,7 @@ export async function deleteWord({ wordId, mediaId = null }) {
     const db = await getDb();
 
     if (mediaId === null) {
+        await db.execute('DELETE FROM word_custom_tags WHERE word_id = $1', [wordId]);
         await db.execute('DELETE FROM words WHERE id = $1', [wordId]);
         return;
     }
@@ -353,6 +354,7 @@ export async function deleteWord({ wordId, mediaId = null }) {
         [wordId]
     );
     if ((remaining?.tag_count ?? 0) + (remaining?.sentence_count ?? 0) === 0) {
+        await db.execute('DELETE FROM word_custom_tags WHERE word_id = $1', [wordId]);
         await db.execute('DELETE FROM words WHERE id = $1', [wordId]);
     }
 }
@@ -369,6 +371,7 @@ export async function clearDictionaryData({ mediaId = null }) {
     const db = await getDb();
 
     if (mediaId === null) {
+        await db.execute('DELETE FROM word_custom_tags');
         await db.execute('DELETE FROM words');
         await db.execute('DELETE FROM lookup_events');
         return;
@@ -380,6 +383,10 @@ export async function clearDictionaryData({ mediaId = null }) {
         DELETE FROM words
         WHERE id NOT IN (SELECT DISTINCT word_id FROM word_tags)
           AND id NOT IN (SELECT DISTINCT word_id FROM word_sentences)
+    `);
+    await db.execute(`
+        DELETE FROM word_custom_tags
+        WHERE word_id NOT IN (SELECT id FROM words)
     `);
     await db.execute('DELETE FROM lookup_events WHERE media_id = $1', [mediaId]);
 }
@@ -407,10 +414,25 @@ export async function getKnownWordsMap() {
     return new Map(rows.map((r) => [r.id, r.status]));
 }
 
-export async function getReviewPool({ mediaId = null, statuses = [], onlyWithImages = false }) {
+/**
+ * @param {{ mediaId?: number | null, statuses?: number[], onlyWithImages?: boolean, tagIds?: number[] }} [args]
+ */
+export async function getReviewPool({ mediaId = null, statuses = [], onlyWithImages = false, tagIds = [] } = {}) {
     if (statuses.length === 0) return [];
     const db = await getDb();
+    const params = [mediaId, ...statuses];
     const statusPlaceholders = statuses.map((_, i) => `$${i + 2}`).join(', ');
+
+    let tagFilter = '';
+    if (tagIds.length > 0) {
+        const firstTagParam = params.length + 1;
+        const tagPlaceholders = tagIds.map((_, i) => `$${firstTagParam + i}`).join(', ');
+        tagFilter = `AND EXISTS (
+            SELECT 1 FROM word_custom_tags wct
+            WHERE wct.word_id = w.id AND wct.tag_id IN (${tagPlaceholders})
+        )`;
+        params.push(...tagIds);
+    }
 
     return db.select(
         `SELECT w.* FROM words w
@@ -418,8 +440,9 @@ export async function getReviewPool({ mediaId = null, statuses = [], onlyWithIma
            AND ($1 IS NULL
              OR EXISTS (SELECT 1 FROM word_sentences ws WHERE ws.word_id = w.id AND ws.media_id = $1)
              OR EXISTS (SELECT 1 FROM word_tags wt WHERE wt.word_id = w.id AND wt.media_id = $1))
-           ${onlyWithImages ? 'AND w.image_path IS NOT NULL' : ''}`,
-        [mediaId, ...statuses]
+           ${onlyWithImages ? 'AND w.image_path IS NOT NULL' : ''}
+           ${tagFilter}`,
+        params
     );
 }
 

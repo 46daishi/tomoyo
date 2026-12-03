@@ -2,25 +2,75 @@
     import { goto } from '$app/navigation';
     import { resolveStatusLevels } from '$lib/constants.js';
     import MultiSelectInput from '$lib/components/MultiSelectInput.svelte';
+    import WordTagPicker from '$lib/components/WordTagPicker.svelte';
     import { getReviewPool, getSentenceReviewPool } from '$lib/dictionary';
+    import { getCustomTags } from '$lib/customTags.js';
 
     let reviewKind = $state('word'); // 'word' | 'sentence'
     let count = $state(20);
     let selectedStatuses = $state([0, 1, 2, 3]);
     let onlyTranslated = $state(false);
     let onlyWithImages = $state(false);
+    let customTags = $state(/** @type {Array<{ id: number, name: string, color: string }>} */ ([]));
+    let selectedTagIds = $state(/** @type {number[]} */ ([]));
+    let tagPickerOpen = $state(false);
+    let tagPickerPos = $state({ x: 0, y: 0 });
+    let tagsRequestId = 0;
 
     function close() {
         show = false;
     }
 
     let { show = $bindable(false), mediaFilter = null, onEmptyPool, settings = null } = $props();
-    
+
+    $effect(() => {
+        if (!show) return;
+        const requestId = ++tagsRequestId;
+        getCustomTags()
+            .then((tags) => {
+                if (requestId !== tagsRequestId) return;
+                customTags = tags;
+                const availableIds = new Set(tags.map((tag) => tag.id));
+                selectedTagIds = selectedTagIds.filter((id) => availableIds.has(id));
+            })
+            .catch(() => {
+                if (requestId !== tagsRequestId) return;
+                customTags = [];
+            });
+    });
+
+    /** @param {MouseEvent} event */
+    function openTagPicker(event) {
+        if (tagPickerOpen) {
+            tagPickerOpen = false;
+            return;
+        }
+        window.dispatchEvent(new CustomEvent('tomoyo:tag-picker-open', { detail: null }));
+        const rect = /** @type {HTMLElement} */ (event.currentTarget).getBoundingClientRect();
+        tagPickerPos = { x: rect.left, y: rect.bottom + 6 };
+        tagPickerOpen = true;
+    }
+
+    /** @param {Array<{ id: number, name: string, color: string }>} tags */
+    function handleTagSelectionChange(tags) {
+        selectedTagIds = tags.map((tag) => tag.id);
+        customTags = [
+            ...customTags,
+            ...tags.filter((tag) => !customTags.some((existing) => existing.id === tag.id)),
+        ];
+    }
+
+    /** @param {any[]} next */
+    function handleStatusesChange(next) {
+        selectedStatuses = next;
+    }
+
     async function startCustomReview() {
-        const statuses = reviewKind === 'word' ? selectedStatuses : null;
+        const statuses = reviewKind === 'word' ? selectedStatuses : [];
+        const tagIds = reviewKind === 'word' ? selectedTagIds : [];
     
         if (reviewKind === 'word') {
-            const pool = await getReviewPool({ mediaId: mediaFilter, statuses, onlyWithImages });
+            const pool = await getReviewPool({ mediaId: mediaFilter, statuses, onlyWithImages, tagIds });
             if (pool.length === 0) {
                 onEmptyPool?.('No words available to review.');
                 return;
@@ -39,6 +89,7 @@
         if (reviewKind === 'word') {
             params.set('statuses', selectedStatuses.join(','));
             if (onlyWithImages) params.set('onlyWithImages', '1');
+            if (selectedTagIds.length > 0) params.set('tags', selectedTagIds.join(','));
         } else {
             params.set('onlyTranslated', onlyTranslated ? '1' : '0');
         }
@@ -98,9 +149,40 @@
                     <MultiSelectInput
                         options={resolveStatusLevels(settings).map((level, i) => ({ value: i, label: level.label, color: level.color }))}
                         values={selectedStatuses}
-                        onChange={(next) => (selectedStatuses = next)}
+                        onChange={handleStatusesChange}
                     />
                 </div>
+                <div class="setting-row tag-filter-row">
+                    <span class="tag-filter-label">Filter by custom tags</span>
+                    <button
+                        type="button"
+                        class="tag-filter-button"
+                        aria-haspopup="dialog"
+                        aria-expanded={tagPickerOpen}
+                        onclick={openTagPicker}
+                        onpointerdown={(event) => event.stopPropagation()}
+                    >
+                        {#if selectedTagIds.length === 0}
+                            <span class="tag-filter-any">Any custom tag</span>
+                        {:else}
+                            {#each customTags.filter((tag) => selectedTagIds.includes(tag.id)) as tag (tag.id)}
+                                <span class="review-tag-chip" style={`--tag-color: ${tag.color}`}>#{tag.name}</span>
+                            {/each}
+                        {/if}
+                        <span class="tag-filter-chevron">⌄</span>
+                    </button>
+                </div>
+                {#if tagPickerOpen}
+                    <WordTagPicker
+                        bind:show={tagPickerOpen}
+                        selectionOnly
+                        selectedTagIds={selectedTagIds}
+                        wordLabel="Review filters"
+                        x={tagPickerPos.x}
+                        y={tagPickerPos.y}
+                        onChange={handleTagSelectionChange}
+                    />
+                {/if}
                 <div class="setting-row translated-toggle-row">
                     <label class="toggle-option">
                         <span class="toggle-option-text">Only words with an image</span>
@@ -241,6 +323,56 @@
         flex-direction: column;
         align-items: flex-start;
         gap: 0.6rem;
+    }
+
+    .tag-filter-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        width: 100%;
+    }
+
+    .tag-filter-label {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--theme-text, #f6f6f6);
+    }
+
+    .tag-filter-button {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        max-width: 65%;
+        padding: 0.35rem 0.5rem;
+        border: 1px solid var(--theme-border, #404040);
+        border-radius: 8px;
+        background: var(--theme-surface, #2d2d2d);
+        color: var(--theme-text, #f6f6f6);
+        font: inherit;
+        font-size: 0.8rem;
+        cursor: pointer;
+    }
+
+    .tag-filter-button:hover {
+        border-color: var(--theme-primary, #36b7bd);
+    }
+
+    .tag-filter-any {
+        color: var(--theme-textSecondary, #b3b3b3);
+    }
+
+    .review-tag-chip {
+        color: var(--tag-color, #89b4fa);
+        font-size: 0.72rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .tag-filter-chevron {
+        color: var(--theme-textSecondary, #b3b3b3);
     }
     
     .toggle-option {

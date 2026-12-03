@@ -575,6 +575,10 @@ body {
     white-space: nowrap;
 }
 
+.freq-tag.compact {
+    padding-left: 0.2em;
+}
+
 .freq-tier-common {
     color: #81c784;
     background-color: color-mix(in srgb, #4caf50 16%, transparent);

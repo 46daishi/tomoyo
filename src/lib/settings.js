@@ -188,6 +188,17 @@ export const SETTINGS_SCHEMA = [
       ],
     },
     {
+        id: 'tags',
+        label: 'Tags',
+        options: [
+          {
+              key: 'custom_tags',
+              label: 'Custom word tags',
+              type: 'custom_tags',
+          },
+        ],
+    },
+    {
         id: 'review',
         label: 'Review',
         options: [

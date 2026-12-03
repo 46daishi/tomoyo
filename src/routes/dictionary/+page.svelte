@@ -16,12 +16,14 @@
     import { setDictionaryTab } from '$lib/stores/presence.svelte.js';
     import { confirm } from '@tauri-apps/plugin-dialog';
     import { getNames, updateName, deleteName } from '$lib/names.js';
+    import { getCustomTags, getCustomTagsForWordIds } from '$lib/customTags.js';
     import { STATUS_LEVELS, statusLevelColor, resolveStatusLevels } from '$lib/constants';
     import { getReviewStats, getReviewActivityByDay } from '$lib/reviewStats.js';
     import { goto, afterNavigate } from '$app/navigation';
     import CustomReviewModal from '$lib/components/CustomReviewModal.svelte';
     import WordImportModal from '$lib/components/WordImportModal.svelte';
     import WordImageButton from '$lib/components/WordImageButton.svelte';
+    import WordCustomTags from '$lib/components/WordCustomTags.svelte';
     import EntryFrequencyTags from '$lib/components/EntryFrequencyTags.svelte';
     import Toast from '$lib/components/Toast.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
@@ -48,6 +50,8 @@
     let lookupCounts = $state({});
     let mediaOptions = $state([{ value: '', label: 'All media' }]);
     let tagColors = $state({});
+    let customTags = $state(/** @type {Array<{ id: number, name: string, color: string }>} */ ([]));
+    let tagFilter = $state(/** @type {number | null} */ (null));
     let expandedWords = $state(new Set());
     let sentencesByWord = $state({});
 
@@ -155,6 +159,10 @@
         tagColors = await getMediaTagColors();
     }
 
+    async function loadCustomTags() {
+        customTags = await getCustomTags();
+    }
+
     async function toggleExpand(wordId) {
         const next = new Set(expandedWords);
         if (next.has(wordId)) {
@@ -219,13 +227,21 @@
             getWords({ mediaId }),
             getLookupCounts({ mediaId }),
         ]);
-        const entryTags = await getEntryDisplayTags(wordRows.map((word) => word.id));
+        const entryTags = await getEntryDisplayTags(
+            wordRows.map((/** @type {any} */ word) => word.id)
+        );
+        const customTagsByWordId = await getCustomTagsForWordIds(
+            wordRows.map((/** @type {any} */ word) => word.id)
+        );
         if (dictRequestId !== my) return;
-        const tagsById = Object.fromEntries(entryTags.map((entry) => [entry.id, entry]));
+        const tagsById = Object.fromEntries(
+            entryTags.map((/** @type {any} */ entry) => [entry.id, entry])
+        );
         words = wordRows.map((word) => ({
             ...word,
             definitions: parseDefinitions(word.definitions),
             ...(tagsById[word.id] ?? {}),
+            customTags: customTagsByWordId[word.id] ?? [],
         }));
         lookupCounts = counts;
     }
@@ -518,6 +534,7 @@
         sortBy = settings?.default_dictionary_sort || 'date';
         loadMediaOptions();
         loadTagColors();
+        loadCustomTags();
     });
 
     const statusOptions = [
@@ -530,6 +547,11 @@
         { value: 'lookup', label: 'Times looked up' },
         { value: 'status', label: 'Status' },
     ];
+
+    let customTagOptions = $derived([
+        { value: '', label: 'All custom tags' },
+        ...customTags.map((tag) => ({ value: String(tag.id), label: `#${tag.name}` })),
+    ]);
 
     let statusMenuWordId = $state(null);
     let statusMenuPos = $state({ x: 0, y: 0 });
@@ -611,6 +633,13 @@
                     : true
             )
             .filter((w) => (statusFilter === null ? true : (w.status ?? 0) === statusFilter))
+            .filter((w) =>
+                tagFilter === null
+                    ? true
+                    : (w.customTags ?? []).some(
+                          (/** @type {any} */ tag) => tag.id === tagFilter
+                      )
+            )
             .sort(SORT_COMPARATORS[sortBy])
     );
 
@@ -666,6 +695,7 @@
         statusFilter;
         sortBy;
         mediaFilter;
+        tagFilter;
         activeTab;
         words;
         names;
@@ -722,6 +752,10 @@
         statusFilter = e.target.value ? Number(e.target.value) : null;
     }
 
+    function handleTagFilterChange(e) {
+        tagFilter = e.target.value ? Number(e.target.value) : null;
+    }
+
     function handleSortChange(e) {
         sortBy = e.target.value;
     }
@@ -753,6 +787,17 @@
         const notes = value.trim() || null;
         word.notes = notes;
         await updateWordNotes({ wordId: word.id, notes });
+    }
+
+    /**
+     * @param {any} word
+     * @returns {(next: any[]) => void}
+     */
+    function wordTagsChanged(word) {
+        return (next) => {
+            word.customTags = next;
+            loadCustomTags();
+        };
     }
 
     async function commitName(entry, value) {
@@ -904,6 +949,13 @@
                 value={statusFilter === null ? '' : String(statusFilter)}
                 on:change={handleStatusFilterChange}
             />
+            {#if customTags.length > 0}
+                <SelectInput
+                    options={customTagOptions}
+                    value={tagFilter === null ? '' : String(tagFilter)}
+                    on:change={handleTagFilterChange}
+                />
+            {/if}
             <div class="sort-control">
                 <span class="sort-icon">{@html ICONS.sort}</span>
                 <SelectInput
@@ -1067,7 +1119,14 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="entry-pos">{word.word_type}</div>
+                        {#if viewMode !== 'list'}
+                            <div class="entry-type-row">
+                                <div class="entry-freq">
+                                    <EntryFrequencyTags entry={word} />
+                                </div>
+                                <div class="entry-pos">{word.word_type}</div>
+                            </div>
+                        {/if}
                         <div class="word-definitions" title={parseDefinitions(word.definitions).join('; ')}>
                             {parseDefinitions(word.definitions).join('; ')}
                         </div>
@@ -1086,9 +1145,11 @@
                         </div>
 
                         <div class="word-meta">
-                            <div class="entry-freq">
-                                <EntryFrequencyTags entry={word} />
-                            </div>
+                            {#if viewMode === 'list'}
+                                <div class="entry-freq">
+                                    <EntryFrequencyTags entry={word} compact />
+                                </div>
+                            {/if}
                             {#if word.tags}
                                 {#each word.tags.split(',') as tag}
                                     <span
@@ -1099,6 +1160,13 @@
                                     </span>
                                 {/each}
                             {/if}
+                            <WordCustomTags
+                                wordId={word.id}
+                                tags={word.customTags ?? []}
+                                hasAnyTags={Boolean(word.tags)}
+                                wordLabel={word.spelling}
+                                onChanged={wordTagsChanged(word)}
+                            />
                             <button 
                                 type="button" 
                                 class="sentence-count" 
@@ -1277,14 +1345,23 @@
                                 <span class="word-spelling">{#each fFurigana as seg}{#if seg.reading}<ruby><rb>{seg.text}</rb><rt class="entry-reading-kana">{seg.reading}</rt></ruby>{:else}{seg.text}{/if}{/each}</span>
                             {/if}
                         </div>
-                        <div class="entry-pos">{formatPosTags(item.entry.pos)}</div>
+                        {#if viewMode !== 'list'}
+                            <div class="entry-type-row">
+                                <div class="entry-freq">
+                                    <EntryFrequencyTags entry={item.entry} />
+                                </div>
+                                <div class="entry-pos">{formatPosTags(item.entry.pos)}</div>
+                            </div>
+                        {/if}
                         <div class="word-definitions">
                             {(item.entry.definitions ?? []).join('; ')}
                         </div>
                         <div class="word-meta">
-                            <div class="entry-freq">
-                                <EntryFrequencyTags entry={item.entry} />
-                            </div>
+                            {#if viewMode === 'list'}
+                                <div class="entry-freq">
+                                    <EntryFrequencyTags entry={item.entry} compact />
+                                </div>
+                            {/if}
                             {#each item.tags as tag}
                                 <span
                                     class="tag-pill"
@@ -1505,6 +1582,7 @@
 
     .dict-toolbar {
         display: flex;
+        flex-wrap: wrap;
         gap: 0.75rem;
         margin-bottom: 1.5rem;
         max-width: 1200px;
@@ -1513,6 +1591,7 @@
 
     .dict-toolbar .modal-input {
         flex: 1;
+        min-width: 14rem;
     }
 
     .sort-control {
@@ -1961,10 +2040,26 @@
         margin-top: 0;
     }
 
+    .entry-type-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        margin-top: 0.35rem;
+    }
+
+    .entry-type-row > .entry-pos,
+    .entry-type-row > .entry-freq {
+        margin-top: 0;
+    }
+
     .tag-pill {
+        display: inline-flex;
+        align-items: center;
         font-size: 0.7rem;
         font-weight: 600;
         color: var(--tag-color, #89b4fa);
+        line-height: 1.4;
     }
 
     .word-card-actions {
@@ -1986,6 +2081,7 @@
     /* Keep the top-right badge/kanji rail from sitting on top of the word,
        part of speech, or the first definition line. */
     .word-card:not(.list-view) .word-card-actions ~ .word-main,
+    .word-card:not(.list-view) .word-card-actions ~ .entry-type-row,
     .word-card:not(.list-view) .word-card-actions ~ .entry-pos,
     .word-card:not(.list-view) .word-card-actions ~ .word-definitions {
         padding-right: 2rem;

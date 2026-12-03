@@ -1,7 +1,7 @@
 <script>
     import { frequencyTier, frequencyRank } from '$lib/frequency.js';
 
-    let { entry } = $props();
+    let { entry, compact = false } = $props();
 
     let freqTier = $derived(frequencyTier(entry));
     let freqRank = $derived(frequencyRank(entry));
@@ -17,9 +17,15 @@
     );
 </script>
 
-<span class="freq-tag freq-tier-{freqTier}" title={freqTitle}>
-    {freqLabel}{#if freqRank !== null}<span class="freq-num">#{freqRank.toLocaleString('en-US')}</span>{/if}
-</span>
+{#if !compact || freqRank !== null}
+    <span class="freq-tag freq-tier-{freqTier}" class:compact title={freqTitle}>
+        {#if compact}
+            <span class="freq-num">#{freqRank.toLocaleString('en-US')}</span>
+        {:else}
+            {freqLabel}{#if freqRank !== null}<span class="freq-num">#{freqRank.toLocaleString('en-US')}</span>{/if}
+        {/if}
+    </span>
+{/if}
 {#if entry.kana_only}
     <span class="freq-tag freq-uk" title="Usually written using kana alone">UK</span>
 {/if}

@@ -42,6 +42,13 @@
     const desiredCountParam = page.url.searchParams.get('count');
     const statusesParam = page.url.searchParams.get('statuses');
     const onlyWithImagesParam = page.url.searchParams.get('onlyWithImages');
+    const tagParams = page.url.searchParams.get('tags') ?? page.url.searchParams.get('tag') ?? '';
+    const reviewTagIds = [...new Set(
+        tagParams
+            .split(',')
+            .map(Number)
+            .filter((id) => Number.isFinite(id) && id > 0)
+    )];
     
     async function loadQueue() {
         settings = await loadSettings();
@@ -50,7 +57,7 @@
             ? statusesParam.split(',').map(Number)
             : settings.review_statuses ?? [0, 1, 2, 3];
     
-        const pool = await getReviewPool({ mediaId, statuses, onlyWithImages: onlyWithImagesParam === '1' });
+        const pool = await getReviewPool({ mediaId, statuses, onlyWithImages: onlyWithImagesParam === '1', tagIds: reviewTagIds });
         if (pool.length === 0) {
             queue = [];
             return;
