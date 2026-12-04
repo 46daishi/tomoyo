@@ -9,6 +9,7 @@
     import ActionButton from '$lib/components/ActionButton.svelte';
     import DropdownSelect from '$lib/components/DropdownSelect.svelte';
     import SelectInput from '$lib/components/SelectInput.svelte';
+    import DateRangePicker from '$lib/components/DateRangePicker.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
     import BarChart from '$lib/components/BarChart.svelte';
     import LineChart from '$lib/components/LineChart.svelte';
@@ -27,10 +28,10 @@
         getReadingStats, getReadingStreak, getActivityYears, getMojiActivityByYear,
         getDailyMoji, getMonthlyMoji, getWordsMinedByDay, getWordStatusCounts,
         getProfileStats, getVocabularyGrowth, getReviewActivityByDay, getMediaBreakdown,
-        clearStatistics, TIMEFRAME_OPTIONS,
+        clearStatistics, resolveTimeRange, formatRangeLabel,
     } from '$lib/statsPage.js';
 
-    let timeframe = $state('all');
+    let range = $state(resolveTimeRange('all'));
     let mediaFilter = $state(/** @type {number | null} */ (null));
     let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'Media' }]));
     let settings = $state(/** @type {Record<string, any> | null} */ (null));
@@ -148,11 +149,11 @@
 
     async function loadStats() {
         const my = latestStats.next();
-        const next = await getReadingStats({ mediaId: mediaFilter, timeframe });
+        const next = await getReadingStats({ mediaId: mediaFilter, range });
         if (latestStats.get() !== my) return;
         stats = next;
         const [nextStreak, nextDaily, nextMonthly] = await Promise.all([
-            getReadingStreak(mediaFilter),
+            getReadingStreak(mediaFilter, range),
             getDailyMoji(mediaFilter, 30),
             getMonthlyMoji(mediaFilter, 12),
         ]);
@@ -208,7 +209,7 @@
         const [growth, reviews, breakdown] = await Promise.all([
             getVocabularyGrowth(mediaFilter),
             getReviewActivityByDay(mediaFilter, 30),
-            getMediaBreakdown(timeframe),
+            getMediaBreakdown(range),
         ]);
         if (latestGrowth.get() === my) {
             vocabGrowth = growth;
@@ -218,7 +219,7 @@
     }
 
     $effect(() => {
-        timeframe;
+        range;
         mediaFilter;
         loadStats();
     });
@@ -236,7 +237,7 @@
 
     $effect(() => {
         mediaFilter;
-        timeframe;
+        range;
         loadGrowthCharts();
     });
 
@@ -281,9 +282,9 @@
     function handleMediaFilterChange(value) {
         mediaFilter = value ? Number(value) : null;
     }
-    /** @param {string | number} value */
-    function handleTimeframeChange(value) {
-        timeframe = String(value);
+    /** @param {import('$lib/statsPage.js').TimeRange} next */
+    function handleRangeChange(next) {
+        range = next;
     }
     async function handleClearStatistics() {
         const scopeLabel = mediaFilter
@@ -350,9 +351,7 @@
         return h > 0 ? `${h}h ${m}m` : `${m}m`;
     }
 
-    let subtitle = $derived(
-        TIMEFRAME_OPTIONS.find((o) => o.value === timeframe)?.label ?? 'All time'
-    );
+    let subtitle = $derived(formatRangeLabel(range));
 
     let username = $derived((settings?.username ?? 'Reader').trim());
     let initials = $derived((username.charAt(0) || 'R').toUpperCase());
@@ -404,12 +403,10 @@
             </div>
         </div>
         <div class="filter-group">
-            <SelectInput
-                options={TIMEFRAME_OPTIONS}
-                value={timeframe}
-                label="Time range"
-                icon={ICONS.clock}
-                onChange={handleTimeframeChange}
+            <DateRangePicker
+                value={range}
+                label="Date range"
+                onChange={handleRangeChange}
             />
             <DropdownSelect
                 options={mediaOptions}
@@ -787,7 +784,7 @@
 {#if showExport}
     <StatsExportModal
         mediaId={mediaFilter}
-        {timeframe}
+        {range}
         onClose={() => (showExport = false)}
     />
 {/if}

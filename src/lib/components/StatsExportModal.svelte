@@ -11,11 +11,11 @@
     /**
      * @type {{
      *   mediaId?: number | null,
-     *   timeframe?: string,
+     *   range?: import('$lib/statsPage.js').TimeRange,
      *   onClose?: () => void,
      * }}
      */
-    let { mediaId = null, timeframe = 'all', onClose = () => {} } = $props();
+    let { mediaId = null, range = undefined, onClose = () => {} } = $props();
 
     /** @type {HTMLDivElement | null} */
     let cardEl = $state(null);
@@ -50,7 +50,7 @@
         error = '';
         notice = '';
         try {
-            const next = await buildStatsExportData({ mediaId, timeframe });
+            const next = await buildStatsExportData({ mediaId, range });
             if (destroyed) return;
             data = next;
             await tick();

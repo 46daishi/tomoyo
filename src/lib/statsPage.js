@@ -4,9 +4,21 @@ export const TIMEFRAME_OPTIONS = [
     { value: 'today', label: 'Today' },
     { value: '7d', label: 'Last 7 Days' },
     { value: '30d', label: 'Last 30 Days' },
+    { value: 'month', label: 'This Month' },
+    { value: 'last-month', label: 'Last Month' },
     { value: 'year', label: 'This Year' },
     { value: 'all', label: 'All Time' },
 ];
+
+/**
+ * A resolved stats range. `start` is null for all-time; `end` is inclusive.
+ * @typedef {{ preset: string, start: number | null, end: number }} TimeRange
+ */
+
+/** @returns {TimeRange} */
+export function allTimeRange() {
+    return { preset: 'all', start: null, end: Math.floor(Date.now() / 1000) };
+}
 
 /**
  * Returns a local-timezone YYYY-MM-DD string for a Date, matching how SQLite's
@@ -22,43 +34,116 @@ function localDayKey(date) {
     return `${y}-${m}-${d}`;
 }
 
-/** @param {string} timeframe */
-export function timeframeCutoff(timeframe) {
+/**
+ * Local-timezone YYYY-MM-DD key for a unix-second timestamp.
+ * @param {number} unixSeconds
+ * @returns {string}
+ */
+export function dateKeyFromUnix(unixSeconds) {
+    return localDayKey(new Date(unixSeconds * 1000));
+}
+
+/**
+ * Resolve a preset (or a custom YYYY-MM-DD start/end pair) into
+ * unix-second bounds. Custom end dates are inclusive through 23:59:59.
+ *
+ * @param {string} preset
+ * @param {string | null} [customStart]
+ * @param {string | null} [customEnd]
+ * @returns {TimeRange}
+ */
+export function resolveTimeRange(preset, customStart = null, customEnd = null) {
     const now = new Date();
-    switch (timeframe) {
+    const nowSeconds = Math.floor(now.getTime() / 1000);
+
+    switch (preset) {
         case 'today':
-            return Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000);
+            return {
+                preset,
+                start: Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000),
+                end: nowSeconds,
+            };
         case '7d':
-            return Math.floor(Date.now() / 1000) - 7 * 86400;
+            return { preset, start: nowSeconds - 7 * 86400, end: nowSeconds };
         case '30d':
-            return Math.floor(Date.now() / 1000) - 30 * 86400;
+            return { preset, start: nowSeconds - 30 * 86400, end: nowSeconds };
+        case 'month':
+            return {
+                preset,
+                start: Math.floor(new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000),
+                end: nowSeconds,
+            };
+        case 'last-month': {
+            const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
+            return {
+                preset,
+                start: Math.floor(start.getTime() / 1000),
+                end: Math.floor(end.getTime() / 1000),
+            };
+        }
         case 'year':
-            return Math.floor(new Date(now.getFullYear(), 0, 1).getTime() / 1000);
+            return {
+                preset,
+                start: Math.floor(new Date(now.getFullYear(), 0, 1).getTime() / 1000),
+                end: nowSeconds,
+            };
+        case 'custom': {
+            if (customStart && customEnd) {
+                const start = new Date(`${customStart}T00:00:00`);
+                const end = new Date(`${customEnd}T23:59:59`);
+                if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+                    return {
+                        preset: 'custom',
+                        start: Math.floor(start.getTime() / 1000),
+                        end: Math.floor(end.getTime() / 1000),
+                    };
+                }
+            }
+            return allTimeRange();
+        }
         case 'all':
         default:
-            return null;
+            return allTimeRange();
     }
 }
 
 /**
- * Unix-second bounds for a timeframe, for display in exported images.
- * `start` is null for all-time.
- * @param {string} timeframe
- * @returns {{ start: number | null, end: number }}
+ * Human-readable label for a resolved range, used by the stats subtitle
+ * and the range picker trigger.
+ * @param {TimeRange} range
+ * @returns {string}
  */
-export function getTimeframeRange(timeframe) {
-    return {
-        start: timeframeCutoff(timeframe),
-        end: Math.floor(Date.now() / 1000),
-    };
+export function formatRangeLabel(range) {
+    if (range.preset !== 'custom') {
+        return TIMEFRAME_OPTIONS.find((option) => option.value === range.preset)?.label ?? 'All Time';
+    }
+    if (!range.start) return 'All Time';
+
+    const start = new Date(range.start * 1000);
+    const end = new Date(range.end * 1000);
+    const currentYear = new Date().getFullYear();
+    const startYear = start.getFullYear();
+    const endYear = end.getFullYear();
+    const startLabel = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const endLabel = end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+    if (localDayKey(start) === localDayKey(end)) {
+        const withYear = startYear === currentYear ? startLabel : `${startLabel}, ${startYear}`;
+        return withYear;
+    }
+    if (startYear === endYear) {
+        const withYear = startYear === currentYear ? '' : `, ${startYear}`;
+        return `${startLabel} – ${endLabel}${withYear}`;
+    }
+    return `${startLabel}, ${startYear} – ${endLabel}, ${endYear}`;
 }
 
 /**
- * @param {{ mediaId?: number | null, timeframe?: string }} args
+ * @param {{ mediaId?: number | null, range?: TimeRange }} args
  */
-export async function getReadingStats({ mediaId = null, timeframe = 'all' }) {
+export async function getReadingStats({ mediaId = null, range = allTimeRange() }) {
     const db = await getDb();
-    const cutoff = timeframeCutoff(timeframe);
 
     const [row] = await db.select(
         `SELECT
@@ -71,8 +156,9 @@ export async function getReadingStats({ mediaId = null, timeframe = 'all' }) {
             COUNT(DISTINCT date(started_at, 'unixepoch', 'localtime')) as days_read
          FROM sessions
          WHERE ($1 IS NULL OR media_id = $1)
-           AND ($2 IS NULL OR started_at >= $2)`,
-        [mediaId, cutoff]
+           AND ($2 IS NULL OR started_at >= $2)
+           AND started_at <= $3`,
+        [mediaId, range.start, range.end]
     );
 
     const totalHours = row.total_seconds / 3600;
@@ -94,18 +180,18 @@ export async function getReadingStats({ mediaId = null, timeframe = 'all' }) {
  * Distinct words mined inside a timeframe, optionally for one media.
  * Matches `getMediaStats().words_mined` (distinct word ids).
  *
- * @param {{ mediaId?: number | null, timeframe?: string }} [args]
+ * @param {{ mediaId?: number | null, range?: TimeRange }} [args]
  * @returns {Promise<number>}
  */
-export async function getWordsMinedCount({ mediaId = null, timeframe = 'all' } = {}) {
+export async function getWordsMinedCount({ mediaId = null, range = allTimeRange() } = {}) {
     const db = await getDb();
-    const cutoff = timeframeCutoff(timeframe);
     const [row] = await db.select(
         `SELECT COUNT(DISTINCT ws.word_id) as count
          FROM word_sentences ws
          WHERE ($1 IS NULL OR ws.media_id = $1)
-           AND ($2 IS NULL OR ws.created_at >= $2)`,
-        [mediaId, cutoff]
+           AND ($2 IS NULL OR ws.created_at >= $2)
+           AND ws.created_at <= $3`,
+        [mediaId, range.start, range.end]
     );
     return row?.count ?? 0;
 }
@@ -113,15 +199,14 @@ export async function getWordsMinedCount({ mediaId = null, timeframe = 'all' } =
 /**
  * Session rows for the exported stats card.
  *
- * @param {{ mediaId?: number | null, timeframe?: string, limit?: number }} [args]
+ * @param {{ mediaId?: number | null, range?: TimeRange, limit?: number }} [args]
  * @returns {Promise<{
  *   longest: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
  *   recent: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
  * }>}
  */
-export async function getSessionHighlights({ mediaId = null, timeframe = 'all', limit = 5 } = {}) {
+export async function getSessionHighlights({ mediaId = null, range = allTimeRange(), limit = 5 } = {}) {
     const db = await getDb();
-    const cutoff = timeframeCutoff(timeframe);
     const select = `
         SELECT s.id, s.media_id, s.started_at, s.ended_at, s.last_updated_at,
                s.moji_read, s.sentences_read,
@@ -131,6 +216,7 @@ export async function getSessionHighlights({ mediaId = null, timeframe = 'all', 
         LEFT JOIN media m ON m.id = s.media_id
         WHERE ($1 IS NULL OR s.media_id = $1)
           AND ($2 IS NULL OR s.started_at >= $2)
+          AND s.started_at <= $3
     `;
 
     const [longestRows, recentRows] = await Promise.all([
@@ -138,14 +224,14 @@ export async function getSessionHighlights({ mediaId = null, timeframe = 'all', 
             `${select}
              ORDER BY (COALESCE(s.ended_at, s.last_updated_at, s.started_at) - s.started_at) DESC,
                       s.started_at DESC
-             LIMIT $3`,
-            [mediaId, cutoff, limit]
+             LIMIT $4`,
+            [mediaId, range.start, range.end, limit]
         ),
         db.select(
             `${select}
              ORDER BY s.started_at DESC
-             LIMIT $3`,
-            [mediaId, cutoff, limit]
+             LIMIT $4`,
+            [mediaId, range.start, range.end, limit]
         ),
     ]);
 
@@ -170,18 +256,18 @@ export async function getSessionHighlights({ mediaId = null, timeframe = 'all', 
 
 /**
  * @param {number | null | undefined} [mediaId]
- * @param {string} [timeframe]
+ * @param {TimeRange} [range]
  */
-export async function getReadingStreak(mediaId = null, timeframe = 'all') {
+export async function getReadingStreak(mediaId = null, range = allTimeRange()) {
     const db = await getDb();
-    const cutoff = timeframeCutoff(timeframe);
     const dayRows = await db.select(
         `SELECT DISTINCT date(started_at, 'unixepoch', 'localtime') as day
          FROM sessions
          WHERE ($1 IS NULL OR media_id = $1)
            AND ($2 IS NULL OR started_at >= $2)
+           AND started_at <= $3
          ORDER BY day DESC`,
-        [mediaId, cutoff]
+        [mediaId, range.start, range.end]
     );
     return computeStreaks(dayRows.map((/** @type {any} */ r) => r.day));
 }
@@ -460,26 +546,27 @@ export async function getReviewActivityByDay(mediaId = null, days = 30) {
 
 /**
  * Per-media reading totals for the "All media" breakdown sidebar panel.
- * Only includes media with at least one session in the timeframe.
+ * Only includes media with at least one session in the range.
  *
- * @param {string} [timeframe]
+ * @param {TimeRange} [range]
  * @returns {Promise<Array<{ id: number, title: string, color: string | null, coverPath: string | null, totalMoji: number, totalSeconds: number, sessionCount: number }>>}
  */
-export async function getMediaBreakdown(timeframe = 'all') {
+export async function getMediaBreakdown(range = allTimeRange()) {
     const db = await getDb();
-    const cutoff = timeframeCutoff(timeframe);
     const rows = await db.select(
         `SELECT m.id, m.title, m.color, m.cover_path,
                 COALESCE(SUM(s.moji_read), 0) as total_moji,
                 COALESCE(SUM(COALESCE(s.ended_at, s.last_updated_at) - s.started_at), 0) as total_seconds,
                 COUNT(s.id) as session_count
          FROM media m
-         LEFT JOIN sessions s ON s.media_id = m.id AND ($1 IS NULL OR s.started_at >= $1)
+         LEFT JOIN sessions s ON s.media_id = m.id
+             AND ($1 IS NULL OR s.started_at >= $1)
+             AND s.started_at <= $2
          GROUP BY m.id
          HAVING COUNT(s.id) > 0
          ORDER BY total_seconds DESC
          LIMIT 5`,
-        [cutoff]
+        [range.start, range.end]
     );
     return rows.map((/** @type {any} */ r) => ({
         id: r.id,

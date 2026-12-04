@@ -10,7 +10,7 @@ import {
     getWordStatusCounts,
     getProfileStats,
     getMediaBreakdown,
-    getTimeframeRange,
+    allTimeRange,
 } from '$lib/statsPage.js';
 
 /**
@@ -48,13 +48,13 @@ export function formatExportDuration(totalSeconds) {
 }
 
 /**
- * @param {string} timeframe
+ * @param {import('$lib/statsPage.js').TimeRange} range
  * @param {number | null} firstRead
  * @param {number | null} lastRead
  * @returns {string}
  */
-function periodRangeLabel(timeframe, firstRead, lastRead) {
-    if (timeframe === 'all') {
+function periodRangeLabel(range, firstRead, lastRead) {
+    if (range.preset === 'all') {
         if (firstRead && lastRead) {
             return formatExportDate(firstRead) === formatExportDate(lastRead)
                 ? formatExportDate(lastRead)
@@ -63,7 +63,7 @@ function periodRangeLabel(timeframe, firstRead, lastRead) {
         return 'No sessions yet';
     }
 
-    const { start, end } = getTimeframeRange(timeframe);
+    const { start, end } = range;
     if (!start) return 'All time';
     if (formatExportDate(start) === formatExportDate(end)) {
         return formatExportDate(end);
@@ -158,9 +158,9 @@ async function resolveImages(requests) {
 /**
  * Collect everything the PNG export needs in one place.
  *
- * @param {{ mediaId?: number | null, timeframe?: string }} [args]
+ * @param {{ mediaId?: number | null, range?: import('$lib/statsPage.js').TimeRange }} [args]
  */
-export async function buildStatsExportData({ mediaId = null, timeframe = 'all' } = {}) {
+export async function buildStatsExportData({ mediaId = null, range = allTimeRange() } = {}) {
     const scopeMediaId = mediaId ?? null;
     const settings = await loadSettings();
 
@@ -178,12 +178,12 @@ export async function buildStatsExportData({ mediaId = null, timeframe = 'all' }
     const [mediaRow, stats, streak, highlights, statusCounts, profileStats, breakdown] =
         await Promise.all([
             mediaRowPromise,
-            getReadingStats({ mediaId: scopeMediaId, timeframe }),
-            getReadingStreak(scopeMediaId, timeframe),
-            getSessionHighlights({ mediaId: scopeMediaId, timeframe, limit: 4 }),
+            getReadingStats({ mediaId: scopeMediaId, range }),
+            getReadingStreak(scopeMediaId, range),
+            getSessionHighlights({ mediaId: scopeMediaId, range, limit: 4 }),
             getWordStatusCounts(scopeMediaId),
             scopeMediaId ? Promise.resolve(null) : getProfileStats(),
-            scopeMediaId ? Promise.resolve([]) : getMediaBreakdown(timeframe),
+            scopeMediaId ? Promise.resolve([]) : getMediaBreakdown(range),
         ]);
 
     const topBreakdown = breakdown.slice(0, 5);
@@ -223,16 +223,16 @@ export async function buildStatsExportData({ mediaId = null, timeframe = 'all' }
     })();
     const themeKey = storedTheme && themes[storedTheme] ? storedTheme : fallbackTheme;
     const theme = (themes[themeKey] ?? themes.tomoyo).colors;
-    const period = TIMEFRAME_OPTIONS.find((o) => o.value === timeframe) ?? TIMEFRAME_OPTIONS.at(-1);
+    const period = TIMEFRAME_OPTIONS.find((o) => o.value === range.preset);
     const firstRead = stats.firstRead ?? null;
     const lastRead = stats.lastRead ?? null;
     const username = (settings?.username ?? 'Reader').trim() || 'Reader';
 
     return {
         mode: mediaRow ? 'media' : 'general',
-        timeframe,
-        periodLabel: period?.label ?? 'All Time',
-        periodRange: periodRangeLabel(timeframe, firstRead, lastRead),
+        timeframe: range.preset,
+        periodLabel: period?.label ?? 'Custom Range',
+        periodRange: periodRangeLabel(range, firstRead, lastRead),
         generatedAt: Math.floor(Date.now() / 1000),
         username,
         initials: (username.charAt(0) || 'R').toUpperCase(),
