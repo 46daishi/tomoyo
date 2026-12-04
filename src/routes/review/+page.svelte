@@ -24,7 +24,7 @@
         const m = page.url.searchParams.get('media');
         mediaFilter = m ? Number(m) : null;
     });
-    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'Media' }]));
     let reviewStats = $state(/** @type {any} */ (null));
     let reviewActivity = $state([]);
     let showCustomReviewModal = $state(false);
@@ -100,6 +100,7 @@
         goto(`/review/${kind}${mediaFilter ? '?media=' + mediaFilter : ''}`);
     }
 
+    /** @param {string | number} value */
     function handleMediaFilterChange(value) {
         mediaFilter = value ? Number(value) : null;
     }
@@ -143,6 +144,7 @@
             options={mediaOptions}
             value={mediaFilter !== null ? String(mediaFilter) : ''}
             label="Media filter"
+            icon={ICONS.book_open}
             searchable
             searchPlaceholder="Search media…"
             onChange={handleMediaFilterChange}

@@ -15,11 +15,16 @@
     /** @type {Array<{ word: string, reason: string }>} */
     let failures = $state([]);
 
-    const statusOptions = STATUS_LEVELS.map((s, i) => ({ value: String(i), label: s.label }));
+    const statusOptions = STATUS_LEVELS.map((s, i) => ({
+        value: String(i),
+        label: s.label,
+        color: s.color,
+        marker: String(i),
+    }));
 
-    /** @param {Event} e */
-    function handleStatusChange(e) {
-        status = Number(/** @type {HTMLSelectElement} */ (e.target).value);
+    /** @param {string | number} value */
+    function handleStatusChange(value) {
+        status = Number(value);
     }
 
     function close() {
@@ -133,7 +138,8 @@
                     options={statusOptions}
                     value={String(status)}
                     disabled={importing}
-                    on:change={handleStatusChange}
+                    label="Status"
+                    onChange={handleStatusChange}
                 />
             </div>
             {#if done}

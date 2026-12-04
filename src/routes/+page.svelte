@@ -219,6 +219,7 @@
                 options={mediaStatusOptions}
                 value={statusFilter}
                 label="Filter media by status"
+                icon={ICONS.filter}
                 onChange={(value) => (statusFilter = value)}
             />
             <ActionButton

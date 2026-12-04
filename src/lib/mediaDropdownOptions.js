@@ -11,7 +11,7 @@ export async function getMediaDropdownOptions() {
     );
 
     return [
-        { value: '', label: 'All media' },
+        { value: '', label: 'Media' },
         ...rows.map((/** @type {{ id: number, title: string, color: string | null, cover_path: string | null, media_type: string | null }} */ media) => ({
             value: String(media.id),
             label: media.title,

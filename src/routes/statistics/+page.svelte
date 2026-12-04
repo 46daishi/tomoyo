@@ -32,7 +32,7 @@
 
     let timeframe = $state('all');
     let mediaFilter = $state(/** @type {number | null} */ (null));
-    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'Media' }]));
     let settings = $state(/** @type {Record<string, any> | null} */ (null));
     let mediaInfo = $state(/** @type {Record<string, any> | null} */ (null));
     let vnInfo = $state(/** @type {Record<string, any> | null} */ (null));
@@ -277,14 +277,13 @@
         profileStats = await getProfileStats();
     });
 
-    /** @param {Event} e */
+    /** @param {string | number} value */
     function handleMediaFilterChange(value) {
         mediaFilter = value ? Number(value) : null;
     }
-    /** @param {Event} e */
-    function handleTimeframeChange(e) {
-        const el = /** @type {HTMLSelectElement} */ (e.currentTarget);
-        timeframe = el.value;
+    /** @param {string | number} value */
+    function handleTimeframeChange(value) {
+        timeframe = String(value);
     }
     async function handleClearStatistics() {
         const scopeLabel = mediaFilter
@@ -298,10 +297,9 @@
         await clearStatistics(mediaFilter);
         await Promise.all([loadStats(), loadMediaCharts(), loadGrowthCharts(), loadActivityYears(), loadYearActivity()]);
     }
-    /** @param {Event} e */
-    function handleYearChange(e) {
-        const el = /** @type {HTMLSelectElement} */ (e.currentTarget);
-        heatmapYear = el.value ? Number(el.value) : new Date().getFullYear();
+    /** @param {string | number} value */
+    function handleYearChange(value) {
+        heatmapYear = value ? Number(value) : new Date().getFullYear();
     }
     /** @param {number} totalSeconds */
     function formatDuration(totalSeconds) {
@@ -406,18 +404,25 @@
             </div>
         </div>
         <div class="filter-group">
-            <SelectInput options={TIMEFRAME_OPTIONS} value={timeframe} on:change={handleTimeframeChange} />
+            <SelectInput
+                options={TIMEFRAME_OPTIONS}
+                value={timeframe}
+                label="Time range"
+                icon={ICONS.clock}
+                onChange={handleTimeframeChange}
+            />
             <DropdownSelect
                 options={mediaOptions}
                 value={mediaFilter !== null ? String(mediaFilter) : ''}
                 label="Media filter"
+                icon={ICONS.book_open}
                 searchable
                 searchPlaceholder="Search media…"
                 onChange={handleMediaFilterChange}
             />
             <ActionButton
-                icon={ICONS.download}
-                label="Export PNG"
+                icon={ICONS.share}
+                label="Share"
                 variant="secondary"
                 size="small"
                 onAction={() => (showExport = true)}
@@ -763,7 +768,13 @@
             </span>
             <h2>Activity</h2>
             <div class="heatmap-year-select">
-                <SelectInput options={yearOptions} value={heatmapYear ? String(heatmapYear) : ''} on:change={handleYearChange} />
+                <SelectInput
+                    options={yearOptions}
+                    value={heatmapYear ? String(heatmapYear) : ''}
+                    label="Activity year"
+                    icon={ICONS.calendar}
+                    onChange={handleYearChange}
+                />
             </div>
         </div>
         <div class="heatmap-wrapper">
@@ -823,6 +834,13 @@
         flex-wrap: wrap;
         justify-content: flex-end;
         gap: 1rem;
+    }
+
+    /* Keep the action buttons in the same compact, squared language as
+       the select triggers beside them. */
+    .filter-group :global(button.action-button.small) {
+        border-radius: 10px;
+        padding: 0.6em 0.85em;
     }
 
     /* Headline stat tiles */
@@ -1410,8 +1428,9 @@
         .filter-group {
             width: 100%;
         }
-        .filter-group :global(.select-input) {
+        .filter-group :global(.dropdown-trigger) {
             flex: 1;
+            min-width: 0;
         }
     }
 </style>

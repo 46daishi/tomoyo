@@ -50,7 +50,7 @@
     let searchQuery = $state('');
     let words = $state([]);
     let lookupCounts = $state({});
-    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'Media' }]));
     let tagColors = $state({});
     let customTags = $state(/** @type {Array<{ id: number, name: string, color: string }>} */ ([]));
     let tagFilter = $state(/** @type {number | null} */ (null));
@@ -535,7 +535,7 @@
     });
 
     let statusOptions = $derived([
-        { value: '', label: 'All statuses' },
+        { value: '', label: 'Status' },
         ...resolveStatusLevels(settings).map((level, i) => ({
             value: String(i),
             label: level.label,
@@ -551,7 +551,7 @@
     ];
 
     let customTagOptions = $derived([
-        { value: '', label: 'All custom tags' },
+        { value: '', label: 'Tag' },
         ...customTags.map((tag) => ({
             value: String(tag.id),
             label: `#${tag.name}`,
@@ -750,20 +750,24 @@
             : frequentWords
     );
 
+    /** @param {string | number} value */
     function handleMediaFilterChange(value) {
         mediaFilter = value ? Number(value) : null;
     }
 
+    /** @param {string | number} value */
     function handleStatusFilterChange(value) {
         statusFilter = value ? Number(value) : null;
     }
 
+    /** @param {string | number} value */
     function handleTagFilterChange(value) {
         tagFilter = value ? Number(value) : null;
     }
 
-    function handleSortChange(e) {
-        sortBy = e.target.value;
+    /** @param {string | number} value */
+    function handleSortChange(value) {
+        sortBy = String(value);
     }
 
     async function handleDeleteSentence(sentence) {
@@ -945,6 +949,7 @@
                 options={mediaOptions}
                 value={mediaFilter !== null ? String(mediaFilter) : ''}
                 label="Media filter"
+                icon={ICONS.book_open}
                 searchable
                 searchPlaceholder="Search media…"
                 onChange={handleMediaFilterChange}
@@ -954,6 +959,7 @@
                     options={statusOptions}
                     value={statusFilter === null ? '' : String(statusFilter)}
                     label="Word status filter"
+                    icon={ICONS.filter}
                     onChange={handleStatusFilterChange}
                 />
                 {#if customTags.length > 0}
@@ -961,6 +967,7 @@
                         options={customTagOptions}
                         value={tagFilter === null ? '' : String(tagFilter)}
                         label="Custom tag filter"
+                        icon={ICONS.tag}
                         searchable
                         searchPlaceholder="Search tags…"
                         onChange={handleTagFilterChange}
@@ -971,16 +978,22 @@
     </div>
 
     <div class="dict-toolbar">
-        <input class="modal-input" placeholder="Search words, definitions, or sentences" bind:value={searchQuery} />
+        <div class="dict-search-field">
+            <span class="dict-search-icon" aria-hidden="true">{@html ICONS.magnify}</span>
+            <input
+                class="modal-input dict-search-input"
+                placeholder="Search words, definitions, or sentences"
+                bind:value={searchQuery}
+            />
+        </div>
         {#if activeTab === 'words'}
-            <div class="sort-control">
-                <span class="sort-icon">{@html ICONS.sort}</span>
-                <SelectInput
-                    options={sortOptions}
-                    value={sortBy}
-                    on:change={handleSortChange}
-                />
-            </div>
+            <SelectInput
+                options={sortOptions}
+                value={sortBy}
+                label="Sort by"
+                icon={ICONS.sort}
+                onChange={handleSortChange}
+            />
         {/if}
         <ActionButton
                 icon={ICONS.trash}
@@ -1614,30 +1627,35 @@
         flex-shrink: 0;
     }
 
-    .dict-toolbar .modal-input {
+    .dict-search-field {
+        position: relative;
+        display: flex;
+        align-items: center;
         flex: 1;
         min-width: 14rem;
     }
 
-    .sort-control {
-        display: flex;
-        align-items: center;
-        gap: 0.4rem;
-    }
-
-    .sort-icon {
+    .dict-search-icon {
         font-family: "Symbols Nerd Font";
+        position: absolute;
+        left: 0.9rem;
         display: flex;
         align-items: center;
-        flex-shrink: 0;
+        justify-content: center;
         width: 1rem;
         height: 1rem;
         color: var(--theme-textSecondary, #b3b3b3);
+        pointer-events: none;
     }
 
-    .sort-icon :global(svg) {
+    .dict-search-icon :global(svg) {
         width: 100%;
         height: 100%;
+    }
+
+    .dict-toolbar .dict-search-input {
+        width: 100%;
+        padding-left: 2.6rem;
     }
 
     .dict-tabs {

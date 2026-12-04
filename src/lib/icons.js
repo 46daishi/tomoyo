@@ -36,6 +36,8 @@ export const ICONS = {
   translate: "\udb81\uddca",
   magnify: "\udb80\udf49",
   sort: "\uf0dc",
+  filter: "\uf0b0",
+  tag: "\uf02b",
   note: "\uf044",
   hourglass: "\uf254",
   calendar: "\uf073",
@@ -64,5 +66,6 @@ export const ICONS = {
   close: "\uf00d",
   cards: "\udb81\ude38",
   download: "\uf019",
+  share: "\uf1e0",
   copy: "\uf0c5",
 };

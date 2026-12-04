@@ -10,7 +10,7 @@
     import { getMediaDropdownOptions } from '$lib/mediaDropdownOptions.js';
 
     let mediaFilter = $state(/** @type {number | null} */ (null));
-    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'Media' }]));
     let sessions = $state(/** @type {Array<Record<string, any>>} */ ([]));
     let loaded = $state(false);
     let expandedWords = $state(new Set());
@@ -92,6 +92,7 @@
             options={mediaOptions}
             value={mediaFilter !== null ? String(mediaFilter) : ''}
             label="Media filter"
+            icon={ICONS.book_open}
             searchable
             searchPlaceholder="Search media…"
             onChange={(value) => (mediaFilter = value ? Number(value) : null)}

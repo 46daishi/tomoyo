@@ -65,7 +65,8 @@
             <SelectInput
                 options={option.options}
                 value={settings[option.key]}
-                on:change={(e) => onChange(option.key, e.target.value)}
+                label={option.label}
+                onChange={(value) => onChange(option.key, value)}
             />
         {:else if option.type === 'slider'}
             <input
