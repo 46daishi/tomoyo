@@ -70,6 +70,7 @@ export const HIGHLIGHT_MODE_OPTIONS = [
 //   number      -> min, max
 //   text        -> placeholder
 //   checkbox    -> (nothing extra)
+//   image       -> optional imageVariant (e.g. "banner") controls picker presentation
 //   theme       -> (nothing extra — renders <ThemeGrid />)
 //   colors      -> options: [{ value, label, color? }] — a row of round
 //                  colour pickers, one per option; the stored value is an
@@ -98,6 +99,7 @@ export const SETTINGS_SCHEMA = [
           },
           { key: 'username', label: 'Username', type: 'text', placeholder: 'Your name' },
           { key: 'profile_picture', label: 'Profile picture', type: 'image' },
+          { key: 'profile_banner', label: 'Profile banner', type: 'image', imageVariant: 'banner' },
           { key: 'input_mode', label: 'Input source', type: 'select', options: INPUT_MODE_OPTIONS },
           {
               key: 'websocket_address',

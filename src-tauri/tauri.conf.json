@@ -21,7 +21,7 @@
       "security": {
           "assetProtocol": {
               "enable": true,
-              "scope": ["$APPDATA/covers/*", "$APPDATA/profile/*", "$APPDATA/word-images/*"]
+              "scope": ["$APPDATA/covers/*", "$APPDATA/profile/*", "$APPDATA/profile-banners/*", "$APPDATA/word-images/*"]
           }
       }
   },

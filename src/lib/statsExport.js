@@ -1,4 +1,5 @@
-import { getDb, loadImageSrc } from '$lib/db.js';
+import { getDb } from '$lib/db.js';
+import { readFile } from '@tauri-apps/plugin-fs';
 import { loadSettings } from '$lib/settings.js';
 import { STATUS_LEVELS, statusLevelColor } from '$lib/constants.js';
 import { themes } from '$lib/stores/themes.js';
@@ -72,7 +73,16 @@ function periodRangeLabel(range, firstRead, lastRead) {
 }
 
 /** Longest side (CSS px x2 for the 2x capture) each kind of image is drawn at. */
-const IMAGE_SIDE = { avatar: 160, cover: 140, hero: 400, logo: 64 };
+const IMAGE_SIDE = { avatar: 160, banner: 1600, cover: 140, hero: 400, logo: 64 };
+/** @type {Record<string, string>} */
+const IMAGE_MIME_TYPES = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    bmp: 'image/bmp',
+};
 
 /**
  * @param {string} url
@@ -85,6 +95,32 @@ function loadImageElement(url) {
         img.onerror = () => reject(new Error('image failed to load'));
         img.src = url;
     });
+}
+
+/**
+ * @param {HTMLImageElement | null} img
+ * @param {string} mime
+ * @param {number} maxSide
+ * @param {string} src
+ * @returns {string | null}
+ */
+function reencodeImage(img, mime, maxSide, src) {
+    try {
+        if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return mime === 'image/jpeg'
+            ? canvas.toDataURL('image/jpeg', 0.92)
+            : canvas.toDataURL('image/png');
+    } catch (err) {
+        console.warn('[stats export] canvas re-encode failed:', src, err);
+        return null;
+    }
 }
 
 /**
@@ -119,40 +155,82 @@ async function toDataUrl(src, maxSide = 400) {
     }
 
     try {
-        if (!img || !img.naturalWidth || !img.naturalHeight) return null;
-        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        return mime === 'image/jpeg'
-            ? canvas.toDataURL('image/jpeg', 0.92)
-            : canvas.toDataURL('image/png');
-    } catch (err) {
-        console.warn('[stats export] canvas re-encode failed:', src, err);
-        return null;
+        return reencodeImage(img, mime, maxSide, src);
     } finally {
         if (objectUrl) URL.revokeObjectURL(objectUrl);
     }
 }
 
 /**
- * Resolve each distinct (path, size) once, one at a time.
+ * Return image assets as blob URLs so html-to-image waits for their cloned
+ * image nodes to load instead of copying an undecoded data URL.
+ * @param {string} dataUrl
+ * @returns {Promise<string>}
+ */
+async function dataUrlToObjectUrl(dataUrl) {
+    const response = await fetch(dataUrl);
+    if (!response.ok) throw new Error(`Could not create image blob: HTTP ${response.status}`);
+    return URL.createObjectURL(await response.blob());
+}
+
+/**
+ * Read stored images directly for exports instead of relying on the UI's
+ * object-URL cache, which can retain a transient read failure.
+ * @param {string} path
+ * @param {number} maxSide
+ * @returns {Promise<string | null>} object URL owned by the export data
+ */
+async function localImageToObjectUrl(path, maxSide) {
+    const ext = path.split('.').pop()?.toLowerCase() ?? '';
+    const mime = IMAGE_MIME_TYPES[ext] ?? 'image/png';
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+        /** @type {string | null} */
+        let objectUrl = null;
+        try {
+            const bytes = await readFile(path);
+            objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+            const img = await loadImageElement(objectUrl);
+            const dataUrl = reencodeImage(img, mime, maxSide, path);
+            if (dataUrl) return await dataUrlToObjectUrl(dataUrl);
+        } catch (err) {
+            if (attempt === 1) {
+                console.warn('[stats export] local image could not be read:', path, err);
+            }
+        } finally {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        }
+
+        if (attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Resolve each distinct (path, size) once, retrying transient load failures.
  * @param {Array<{ path: string | null | undefined, side: number }>} requests
- * @returns {Promise>}
+ * @returns {Promise<{ images: Map<string, string | null>, objectUrls: string[] }>}
  */
 async function resolveImages(requests) {
     /** @type {Map<string, string | null>} */
     const out = new Map();
+    /** @type {string[]} */
+    const objectUrls = [];
     for (const { path, side } of requests) {
         if (!path) continue;
         const key = `${side}|${path}`;
         if (out.has(key)) continue;
-        out.set(key, await toDataUrl(await loadImageSrc(path), side));
+        const objectUrl = await localImageToObjectUrl(path, side);
+        if (objectUrl) objectUrls.push(objectUrl);
+        else {
+            console.warn(`[stats export] image could not be resolved after retry: ${path}`);
+        }
+        out.set(key, objectUrl);
     }
-    return out;
+    return { images: out, objectUrls };
 }
 
 /**
@@ -189,8 +267,9 @@ export async function buildStatsExportData({ mediaId = null, range = allTimeRang
     const topBreakdown = breakdown.slice(0, 5);
     const sessionRows = [...highlights.longest, ...highlights.recent];
 
-    const images = await resolveImages([
+    const { images, objectUrls } = await resolveImages([
         { path: settings?.profile_picture, side: IMAGE_SIDE.avatar },
+        { path: settings?.profile_banner, side: IMAGE_SIDE.banner },
         { path: mediaRow?.cover_path, side: IMAGE_SIDE.hero },
         ...topBreakdown.map((m) => ({ path: m.coverPath, side: IMAGE_SIDE.cover })),
         ...sessionRows.map((s) => ({ path: s.mediaCoverPath, side: IMAGE_SIDE.cover })),
@@ -202,8 +281,18 @@ export async function buildStatsExportData({ mediaId = null, range = allTimeRang
      */
     const imageFor = (path, side) => (path ? (images.get(`${side}|${path}`) ?? null) : null);
 
-    const brandLogoUrl = await toDataUrl('/tomoyo_full.png', IMAGE_SIDE.logo);
+    const brandLogoDataUrl = await toDataUrl('/tomoyo_full.png', IMAGE_SIDE.logo);
+    let brandLogoUrl = brandLogoDataUrl;
+    if (brandLogoDataUrl) {
+        try {
+            brandLogoUrl = await dataUrlToObjectUrl(brandLogoDataUrl);
+            objectUrls.push(brandLogoUrl);
+        } catch (err) {
+            console.warn('[stats export] brand logo could not be converted to a blob URL:', err);
+        }
+    }
     const profilePictureUrl = imageFor(settings?.profile_picture, IMAGE_SIDE.avatar);
+    const profileBannerUrl = imageFor(settings?.profile_banner, IMAGE_SIDE.banner);
     const mediaCoverUrl = imageFor(mediaRow?.cover_path, IMAGE_SIDE.hero);
     const breakdownCovers = topBreakdown.map((m) => imageFor(m.coverPath, IMAGE_SIDE.cover));
 
@@ -237,7 +326,9 @@ export async function buildStatsExportData({ mediaId = null, range = allTimeRang
         username,
         initials: (username.charAt(0) || 'R').toUpperCase(),
         brandLogoUrl,
+        imageObjectUrls: objectUrls,
         profilePictureUrl,
+        profileBannerUrl,
         themeKey,
         theme,
         media: mediaRow

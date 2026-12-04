@@ -26,7 +26,7 @@
     },
     {
       "identifier": "fs:scope",
-      "allow": ["$APPDATA/covers", "$APPDATA/covers/**", "$APPDATA/profile", "$APPDATA/profile/**", "$APPDATA/word-images", "$APPDATA/word-images/**"]
+      "allow": ["$APPDATA/covers", "$APPDATA/covers/**", "$APPDATA/profile", "$APPDATA/profile/**", "$APPDATA/profile-banners", "$APPDATA/profile-banners/**", "$APPDATA/word-images", "$APPDATA/word-images/**"]
     }
   ]
 }

@@ -167,25 +167,35 @@
         style="background: linear-gradient(90deg, {data.theme?.primary ?? '#36b7bd'}, {data.theme?.accent ?? '#89b4fa'});"
     ></div>
     <!-- Header -->
-    <header class="poster-head">
-        <div class="profile">
-            <div class="profile-avatar">
-                {#if data.profilePictureUrl}
-                    <img src={data.profilePictureUrl} alt="" />
-                {:else}
-                    <div class="avatar-placeholder">{data.initials}</div>
-                {/if}
+    <div class="poster-header-shell">
+        {#if data.profileBannerUrl}
+            <div class="poster-banner" aria-hidden="true">
+                <img src={data.profileBannerUrl} alt="" />
             </div>
-            <div class="profile-copy">
-                <h1>{data.username}'s reading stats</h1>
-                <span class="profile-eyebrow">{headerSubtitle}</span>
+        {/if}
+        <header class="poster-head">
+            <div class="profile">
+                <div class="profile-avatar">
+                    {#if data.profilePictureUrl}
+                        <img src={data.profilePictureUrl} alt="" />
+                    {:else}
+                        <div class="avatar-placeholder">{data.initials}</div>
+                    {/if}
+                </div>
+                <div class="profile-copy">
+                    <h1>{data.username}'s reading stats</h1>
+                    <span
+                        class="profile-eyebrow"
+                        class:media-count={data.mode === 'general' && Number(data.profileStats?.mediaCount ?? 0) > 0}
+                    >{headerSubtitle}</span>
+                </div>
             </div>
-        </div>
-        <div class="period-badge">
-            <span class="period-label">{data.periodLabel}</span>
-            <span class="period-range">{data.periodRange}</span>
-        </div>
-    </header>
+            <div class="period-badge">
+                <span class="period-label">{data.periodLabel}</span>
+                <span class="period-range">{data.periodRange}</span>
+            </div>
+        </header>
+    </div>
 
     {#if data.mode === 'media' && data.media}
         {@const media = data.media}
@@ -392,6 +402,52 @@
         z-index: 2;
     }
 
+    .poster-header-shell {
+        position: relative;
+        z-index: 1;
+        padding-bottom: 20px;
+        margin-bottom: -20px;
+    }
+
+    .poster-banner {
+        position: absolute;
+        top: -29px;
+        left: -52px;
+        right: -52px;
+        bottom: 10px;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    .poster-banner img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .poster-banner::after {
+        position: absolute;
+        inset: 0;
+        content: "";
+        background: linear-gradient(
+            to bottom,
+            rgba(0, 0, 0, 0.72) 0%,
+            rgba(0, 0, 0, 0.48) 52%,
+            var(--poster-bg) 100%
+        );
+    }
+
+    :global(html[data-theme-mode="light"]) .poster-banner::after {
+        background: linear-gradient(
+            to bottom,
+            rgba(255, 255, 255, 0.76) 0%,
+            rgba(255, 255, 255, 0.5) 52%,
+            var(--poster-bg) 100%
+        );
+    }
+
     .poster-head,
     .stat-grid,
     .media-hero,
@@ -411,7 +467,6 @@
         gap: 1.5rem;
         flex: none;
         padding-bottom: 16px;
-        border-bottom: 1px solid var(--card-border);
     }
 
     .profile {
@@ -474,6 +529,11 @@
         font-size: 0.9rem;
         font-weight: 500;
         color: var(--text-muted);
+    }
+
+    .profile-eyebrow.media-count {
+        color: var(--theme-text, #f6f6f6);
+        font-weight: 700;
     }
 
     .period-badge {
@@ -846,8 +906,9 @@
     .cover-frame {
         position: relative;
         width: 100%;
+        height: 345px;
+        box-sizing: border-box;
         flex-shrink: 0;
-        aspect-ratio: 2 / 3;
         border-radius: 8px;
         overflow: hidden;
         background: linear-gradient(
@@ -860,6 +921,8 @@
 
     .cover-frame img,
     .cover-placeholder {
+        position: absolute;
+        inset: 0;
         width: 100%;
         height: 100%;
         object-fit: cover;

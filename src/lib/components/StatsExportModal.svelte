@@ -34,10 +34,18 @@
     /** @type {string | null} */
     let fontEmbedCSS = null;
 
+    /** @param {Awaited<ReturnType<typeof buildStatsExportData>> | null} exportData */
+    function revokeExportImageUrls(exportData) {
+        for (const url of exportData?.imageObjectUrls ?? []) {
+            URL.revokeObjectURL(url);
+        }
+    }
+
     onMount(() => {
         generate();
         return () => {
             destroyed = true;
+            revokeExportImageUrls(data);
             if (previewObjectUrl) {
                 URL.revokeObjectURL(previewObjectUrl);
                 previewObjectUrl = null;
@@ -51,7 +59,10 @@
         notice = '';
         try {
             const next = await buildStatsExportData({ mediaId, range });
-            if (destroyed) return;
+            if (destroyed) {
+                revokeExportImageUrls(next);
+                return;
+            }
             data = next;
             await tick();
             await renderPoster();
@@ -80,13 +91,6 @@
             if (destroyed) return;
 
             const backgroundColor = data.theme.background;
-            await toCanvas(cardEl, {
-                pixelRatio: 1,
-                backgroundColor,
-                fontEmbedCSS,
-            }).catch(() => {});
-            if (destroyed) return;
-
             const canvas = await toCanvas(cardEl, {
                 pixelRatio: 2,
                 backgroundColor,
@@ -135,10 +139,16 @@
         const images = Array.from(node.querySelectorAll('img'));
         await Promise.all(
             images.map(async (img) => {
-                if (!(img.complete && img.naturalWidth > 0)) {
+                if (!img.complete) {
                     await new Promise((resolve) => {
-                        img.addEventListener('load', () => resolve(undefined), { once: true });
-                        img.addEventListener('error', () => resolve(undefined), { once: true });
+                        const finish = () => {
+                            img.removeEventListener('load', finish);
+                            img.removeEventListener('error', finish);
+                            resolve(undefined);
+                        };
+                        img.addEventListener('load', finish, { once: true });
+                        img.addEventListener('error', finish, { once: true });
+                        if (img.complete) finish();
                     });
                 }
                 if (img.naturalWidth > 0 && typeof img.decode === 'function') {

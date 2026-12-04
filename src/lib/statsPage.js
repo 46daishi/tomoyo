@@ -201,8 +201,8 @@ export async function getWordsMinedCount({ mediaId = null, range = allTimeRange(
  *
  * @param {{ mediaId?: number | null, range?: TimeRange, limit?: number }} [args]
  * @returns {Promise<{
- *   longest: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
- *   recent: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
+ *   longest: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, mediaCoverPath: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
+ *   recent: Array<{ id: number, mediaId: number | null, mediaTitle: string | null, mediaColor: string | null, mediaCoverPath: string | null, startedAt: number, durationSeconds: number, moji: number, sentences: number }>,
  * }>}
  */
 export async function getSessionHighlights({ mediaId = null, range = allTimeRange(), limit = 5 } = {}) {

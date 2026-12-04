@@ -7,9 +7,10 @@
     import { loadSettings, saveSettings } from '$lib/settings.js';
     import { SETTINGS_SCHEMA } from '$lib/settings.js';
     import SettingField from '$lib/components/SettingField.svelte';
-    import { pickProfilePicture, closeDb } from '$lib/db.js';
+    import { pickProfilePicture, pickProfileBanner, closeDb } from '$lib/db.js';
     import { discordEnabled } from '$lib/stores/discordSettings.js';
 
+    /** @type {Awaited<ReturnType<typeof loadSettings>> | null} */
     let settings = $state(null);
     let activeTab = $state(SETTINGS_SCHEMA[0].id);
     let saveTimeout = null;
@@ -33,18 +34,24 @@
         }
     }
 
-    function handleAction(action) {
+    /** @param {string} action */
+    async function handleAction(action) {
         if (action === 'export') {
             handleExport();
         } else if (action === 'import') {
             handleImport();
-        } else if (action === 'pick_profile_picture') {
-            pickProfilePicture().then((path) => {
-                if (path) {
-                    settings.profile_picture = path;
-                    queueSave();
-                }
-            });
+        } else if (action === 'pick_profile_picture' || action === 'pick_profile_banner') {
+            const settingKey = action === 'pick_profile_picture' ? 'profile_picture' : 'profile_banner';
+            const picker = action === 'pick_profile_picture' ? pickProfilePicture : pickProfileBanner;
+            try {
+                const path = await picker();
+                if (!path || !settings) return;
+                settings[settingKey] = path;
+                await saveSettings(settings);
+            } catch (error) {
+                console.error('Could not update profile image:', error);
+                alert('Could not update the image.');
+            }
         }
     }
 

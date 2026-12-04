@@ -116,13 +116,14 @@
         {:else if option.type === 'image'}
             <button
                 class="profile-picker"
-                title="Choose a profile picture"
-                onclick={() => onAction('pick_profile_picture')}
+                class:banner-picker={option.imageVariant === 'banner'}
+                title={`Choose a ${option.imageVariant === 'banner' ? 'profile banner' : 'profile picture'}`}
+                onclick={() => onAction(option.imageVariant === 'banner' ? 'pick_profile_banner' : 'pick_profile_picture')}
             >
                 {#if settings[option.key]}
                     <AppImage path={settings[option.key]} alt="" />
                 {:else}
-                    <span>+ Picture</span>
+                    <span>{option.imageVariant === 'banner' ? '+ Banner' : '+ Picture'}</span>
                 {/if}
             </button>
         {:else if option.type === 'multi_select'}
@@ -222,6 +223,12 @@
     .profile-picker:hover {
         border-color: var(--theme-primary, #36b7bd);
         color: var(--theme-primary, #36b7bd);
+    }
+
+    .profile-picker.banner-picker {
+        width: 220px;
+        height: 72px;
+        border-radius: 10px;
     }
 
     .profile-picker :global(img) {

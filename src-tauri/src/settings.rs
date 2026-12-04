@@ -17,6 +17,7 @@ pub struct AppSettings {
     // ── Profile ──
     pub username: String,
     pub profile_picture: String,
+    pub profile_banner: String,
 
     // ── Lookup ──
     pub lookup_mode: String, // "click" | "hover" | "hotkey"
@@ -86,6 +87,7 @@ impl Default for AppSettings {
 
             username: "Reader".into(),
             profile_picture: String::new(),
+            profile_banner: String::new(),
 
             lookup_mode: "click".into(),
             lookup_hotkey: "AltLeft".into(),
@@ -137,6 +139,19 @@ impl Default for AppSettings {
 
             vndb_title_pref: "romaji".into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppSettings;
+
+    #[test]
+    fn older_settings_default_profile_banner_to_empty() {
+        let settings: AppSettings =
+            serde_json::from_str(r#"{"username":"Reader","profile_picture":""}"#).unwrap();
+
+        assert!(settings.profile_banner.is_empty());
     }
 }
 

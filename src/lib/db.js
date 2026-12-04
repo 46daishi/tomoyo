@@ -101,7 +101,8 @@ export function loadImageSrc(path) {
     return promise;
 }
 
-export async function pickProfilePicture() {
+/** @param {'profile' | 'profile-banners'} directory */
+async function pickProfileImage(directory) {
     const selected = await open({
         multiple: false,
         filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
@@ -109,17 +110,25 @@ export async function pickProfilePicture() {
     if (!selected) return null;
 
     const dataDir = await appDataDir();
-    const profileDir = await join(dataDir, 'profile');
-    if (!(await exists(profileDir))) {
-        await mkdir(profileDir, { recursive: true });
+    const imageDir = await join(dataDir, directory);
+    if (!(await exists(imageDir))) {
+        await mkdir(imageDir, { recursive: true });
     }
 
     const ext = selected.split('.').pop();
     const filename = `${crypto.randomUUID()}.${ext}`;
-    const destPath = await join(profileDir, filename);
+    const destPath = await join(imageDir, filename);
 
     await copyFile(selected, destPath);
     return destPath; // store this in the settings
+}
+
+export function pickProfilePicture() {
+    return pickProfileImage('profile');
+}
+
+export function pickProfileBanner() {
+    return pickProfileImage('profile-banners');
 }
 
 /**

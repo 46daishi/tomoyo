@@ -448,7 +448,12 @@
     <div class="layout-grid">
         <!-- Tier 2: Profile, cover & pace -->
         <aside class="sidebar">
-            <div class="panel profile-card">
+            <div class="panel profile-card" class:has-banner={!!settings?.profile_banner}>
+                {#if settings?.profile_banner}
+                    <div class="profile-banner" aria-hidden="true">
+                        <AppImage path={settings.profile_banner} class="profile-banner-image" alt="" />
+                    </div>
+                {/if}
                 <div class="profile-frame">
                     <button
                         class="avatar-btn"
@@ -970,6 +975,43 @@
         padding: 1.1rem 1.5rem;
     }
 
+    .profile-card.has-banner {
+        position: relative;
+        overflow: hidden;
+    }
+
+    .profile-banner {
+        position: absolute;
+        inset: 0 0 auto;
+        height: 124px;
+        overflow: hidden;
+        pointer-events: none;
+    }
+
+    .profile-banner::after {
+        position: absolute;
+        inset: 0;
+        content: "";
+        background: linear-gradient(
+            to bottom,
+            rgba(0, 0, 0, 0.12) 0%,
+            color-mix(in srgb, var(--theme-surface, #2d2d2d) 30%, transparent) 55%,
+            color-mix(in srgb, var(--theme-surface, #2d2d2d) 70%, #000) 100%
+        );
+    }
+
+    :global(img.profile-banner-image) {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .profile-card.has-banner > :not(.profile-banner) {
+        position: relative;
+        z-index: 1;
+    }
+
     .cover-frame {
         position: relative;
         width: 100%;
@@ -995,6 +1037,8 @@
 
     .cover-frame :global(img),
     .cover-placeholder {
+        position: absolute;
+        inset: 0;
         width: 100%;
         height: 100%;
         object-fit: cover;
