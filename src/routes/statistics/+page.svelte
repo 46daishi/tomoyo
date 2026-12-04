@@ -7,6 +7,7 @@
     import { loadSettings } from '$lib/settings.js';
     import { confirm } from '@tauri-apps/plugin-dialog';
     import ActionButton from '$lib/components/ActionButton.svelte';
+    import DropdownSelect from '$lib/components/DropdownSelect.svelte';
     import SelectInput from '$lib/components/SelectInput.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
     import BarChart from '$lib/components/BarChart.svelte';
@@ -20,6 +21,7 @@
     import { getVocabularyCoverage } from '$lib/coverage.js';
     import { getVn, formatVnLength, formatVnRating, vndbUrl } from '$lib/vndb.js';
     import { loadJitenStats, difficultyLabel, difficultyBand } from '$lib/jiten.js';
+    import { getMediaDropdownOptions } from '$lib/mediaDropdownOptions.js';
     import { openUrl } from '@tauri-apps/plugin-opener';
     import {
         getReadingStats, getReadingStreak, getActivityYears, getMojiActivityByYear,
@@ -30,7 +32,7 @@
 
     let timeframe = $state('all');
     let mediaFilter = $state(/** @type {number | null} */ (null));
-    let mediaOptions = $state(/** @type {Array<{ value: string, label: string }>} */ ([{ value: '', label: 'All media' }]));
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
     let settings = $state(/** @type {Record<string, any> | null} */ (null));
     let mediaInfo = $state(/** @type {Record<string, any> | null} */ (null));
     let vnInfo = $state(/** @type {Record<string, any> | null} */ (null));
@@ -62,9 +64,7 @@
     let mediaBreakdown = $state(/** @type {Array<{ id: number, title: string, color: string | null, coverPath: string | null, totalMoji: number, totalSeconds: number, sessionCount: number }>} */ ([]));
 
     async function loadMediaOptions() {
-        const db = await getDb();
-        const rows = await db.select('SELECT id, title FROM media ORDER BY title');
-        mediaOptions = [{ value: '', label: 'All media' }, ...rows.map((/** @type {any} */ m) => ({ value: String(m.id), label: m.title }))];
+        mediaOptions = await getMediaDropdownOptions();
     }
 
     // Guards each media-dependent async loader so a slow response for a
@@ -278,9 +278,8 @@
     });
 
     /** @param {Event} e */
-    function handleMediaFilterChange(e) {
-        const el = /** @type {HTMLSelectElement} */ (e.currentTarget);
-        mediaFilter = el.value ? Number(el.value) : null;
+    function handleMediaFilterChange(value) {
+        mediaFilter = value ? Number(value) : null;
     }
     /** @param {Event} e */
     function handleTimeframeChange(e) {
@@ -408,7 +407,14 @@
         </div>
         <div class="filter-group">
             <SelectInput options={TIMEFRAME_OPTIONS} value={timeframe} on:change={handleTimeframeChange} />
-            <SelectInput options={mediaOptions} value={mediaFilter ? String(mediaFilter) : ''} on:change={handleMediaFilterChange} />
+            <DropdownSelect
+                options={mediaOptions}
+                value={mediaFilter !== null ? String(mediaFilter) : ''}
+                label="Media filter"
+                searchable
+                searchPlaceholder="Search media…"
+                onChange={handleMediaFilterChange}
+            />
             <ActionButton
                 icon={ICONS.download}
                 label="Export PNG"

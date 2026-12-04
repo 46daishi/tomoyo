@@ -1,7 +1,7 @@
 <script>
     import ActionButton from "$lib/components/ActionButton.svelte";
     import CategoryBar from "$lib/components/CategoryBar.svelte";
-    import SelectInput from "$lib/components/SelectInput.svelte";
+    import DropdownSelect from '$lib/components/DropdownSelect.svelte';
     import SideNav from "$lib/components/SideNav.svelte";
     import MediaFormModal from '$lib/components/MediaFormModal.svelte';
     import AboutModal from '$lib/components/AboutModal.svelte';
@@ -13,7 +13,7 @@
     import { getAllCachedJitenStats, loadJitenStats, difficultyLabel, difficultyBand } from '$lib/jiten.js';
     import AppImage from '$lib/components/AppImage.svelte';
     import { confirm } from '@tauri-apps/plugin-dialog';
-    import { STATUS_COLORS, FILTER_OPTIONS, STATUS_OPTIONS } from '$lib/constants.js';
+    import { STATUS_COLORS, statusColor, FILTER_OPTIONS, STATUS_OPTIONS } from '$lib/constants.js';
     import { MEDIA_TYPES } from '$lib/mediaTypes.js';
     import { clearDictionaryData } from "$lib/dictionary";
     import { loadSettings } from '$lib/settings.js';
@@ -30,6 +30,10 @@
     let showAbout = $state(false);
 
     const STATUS_ORDER = Object.fromEntries(STATUS_OPTIONS.map((o, i) => [o.value, i]));
+    const mediaStatusOptions = FILTER_OPTIONS.map((option) => ({
+        ...option,
+        color: option.value === 'all' ? undefined : statusColor(option.value),
+    }));
 
     // Home category pills: "All" plus the shared media-type registry
     // (mediaTypes.js), so labels/icons never drift from the modal.
@@ -211,10 +215,11 @@
         </div>
 
         <div class="toolbar">
-            <SelectInput
-                options={FILTER_OPTIONS}
+            <DropdownSelect
+                options={mediaStatusOptions}
                 value={statusFilter}
-                on:change={(e) => (statusFilter = e.target.value)}
+                label="Filter media by status"
+                onChange={(value) => (statusFilter = value)}
             />
             <ActionButton
                 icon={ICONS.plus}

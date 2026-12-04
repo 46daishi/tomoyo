@@ -9,10 +9,11 @@
     import { getReviewPool, getSentenceReviewPool } from '$lib/dictionary.js';
     import { ICONS } from '$lib/icons';
     import ActionButton from '$lib/components/ActionButton.svelte';
-    import SelectInput from '$lib/components/SelectInput.svelte';
+    import DropdownSelect from '$lib/components/DropdownSelect.svelte';
     import CustomReviewModal from '$lib/components/CustomReviewModal.svelte';
     import Toast from '$lib/components/Toast.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
+    import { getMediaDropdownOptions } from '$lib/mediaDropdownOptions.js';
 
     let settings = $state(/** @type {Record<string, any> | null} */ (null));
     let mediaFilter = $state(
@@ -23,7 +24,7 @@
         const m = page.url.searchParams.get('media');
         mediaFilter = m ? Number(m) : null;
     });
-    let mediaOptions = $state([{ value: '', label: 'All media' }]);
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
     let reviewStats = $state(/** @type {any} */ (null));
     let reviewActivity = $state([]);
     let showCustomReviewModal = $state(false);
@@ -55,12 +56,7 @@
     }
 
     async function loadMediaOptions() {
-        const db = await getDb();
-        const rows = await db.select('SELECT id, title FROM media ORDER BY title');
-        mediaOptions = [
-            { value: '', label: 'All media' },
-            ...rows.map((m) => ({ value: String(m.id), label: m.title })),
-        ];
+        mediaOptions = await getMediaDropdownOptions();
     }
 
     async function loadReviewStats() {
@@ -104,8 +100,8 @@
         goto(`/review/${kind}${mediaFilter ? '?media=' + mediaFilter : ''}`);
     }
 
-    function handleMediaFilterChange(e) {
-        mediaFilter = e.target.value ? Number(e.target.value) : null;
+    function handleMediaFilterChange(value) {
+        mediaFilter = value ? Number(value) : null;
     }
 
     function formatDuration(seconds) {
@@ -143,10 +139,13 @@
     </div>
 
     <div class="dict-toolbar">
-        <SelectInput
+        <DropdownSelect
             options={mediaOptions}
-            value={mediaFilter ? String(mediaFilter) : ''}
-            on:change={handleMediaFilterChange}
+            value={mediaFilter !== null ? String(mediaFilter) : ''}
+            label="Media filter"
+            searchable
+            searchPlaceholder="Search media…"
+            onChange={handleMediaFilterChange}
         />
     </div>
 

@@ -4,12 +4,13 @@
     import { getDb } from '$lib/db';
     import AppImage from '$lib/components/AppImage.svelte';
     import ActionButton from '$lib/components/ActionButton.svelte';
-    import SelectInput from '$lib/components/SelectInput.svelte';
+    import DropdownSelect from '$lib/components/DropdownSelect.svelte';
     import { ICONS } from '$lib/icons';
     import { goto } from '$app/navigation';
+    import { getMediaDropdownOptions } from '$lib/mediaDropdownOptions.js';
 
     let mediaFilter = $state(/** @type {number | null} */ (null));
-    let mediaOptions = $state(/** @type {Array<{ value: string, label: string }>} */ ([{ value: '', label: 'All media' }]));
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
     let sessions = $state(/** @type {Array<Record<string, any>>} */ ([]));
     let loaded = $state(false);
     let expandedWords = $state(new Set());
@@ -17,9 +18,7 @@
     let requestId = 0;
 
     async function loadMediaOptions() {
-        const db = await getDb();
-        const rows = await db.select('SELECT id, title FROM media ORDER BY title');
-        mediaOptions = [{ value: '', label: 'All media' }, ...rows.map((m) => ({ value: String(m.id), label: m.title }))];
+        mediaOptions = await getMediaDropdownOptions();
     }
 
     async function loadSessions(filter) {
@@ -89,13 +88,13 @@
     <header class="log-header">
         <ActionButton icon={ICONS.back} variant="primary" size="small" onAction={() => history.back()} />
         <h1>Log</h1>
-        <SelectInput
+        <DropdownSelect
             options={mediaOptions}
-            value={mediaFilter ? String(mediaFilter) : ''}
-            on:change={(e) => {
-                const v = e.target.value;
-                mediaFilter = v ? Number(v) : null;
-            }}
+            value={mediaFilter !== null ? String(mediaFilter) : ''}
+            label="Media filter"
+            searchable
+            searchPlaceholder="Search media…"
+            onChange={(value) => (mediaFilter = value ? Number(value) : null)}
         />
     </header>
 

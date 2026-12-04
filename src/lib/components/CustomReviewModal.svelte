@@ -157,6 +157,7 @@
                     <button
                         type="button"
                         class="tag-filter-button"
+                        class:open={tagPickerOpen}
                         aria-haspopup="dialog"
                         aria-expanded={tagPickerOpen}
                         onclick={openTagPicker}
@@ -169,7 +170,7 @@
                                 <span class="review-tag-chip" style={`--tag-color: ${tag.color}`}>#{tag.name}</span>
                             {/each}
                         {/if}
-                        <span class="tag-filter-chevron">⌄</span>
+                        <span class="tag-filter-chevron" aria-hidden="true"></span>
                     </button>
                 </div>
                 {#if tagPickerOpen}
@@ -372,7 +373,15 @@
     }
 
     .tag-filter-chevron {
-        color: var(--theme-textSecondary, #b3b3b3);
+        width: 1.25rem;
+        height: 1.25rem;
+        flex: 0 0 auto;
+        background: var(--dropdown-chevron-image) center / contain no-repeat;
+        transition: transform 0.15s ease;
+    }
+
+    .tag-filter-button.open .tag-filter-chevron {
+        transform: rotate(180deg);
     }
     
     .toggle-option {

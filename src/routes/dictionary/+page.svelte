@@ -9,6 +9,7 @@
     import { containsKanji } from '$lib/kanji.js';
     import { getDb } from '$lib/db';
     import ActionButton from '$lib/components/ActionButton.svelte';
+    import DropdownSelect from '$lib/components/DropdownSelect.svelte';
     import SelectInput from '$lib/components/SelectInput.svelte';
     import StatusMenu from '$lib/components/StatusMenu.svelte';
     import { ICONS } from '$lib/icons';
@@ -28,6 +29,7 @@
     import Toast from '$lib/components/Toast.svelte';
     import HeatMap from '$lib/components/HeatMap.svelte';
     import LookupKanjiPanel from '$lib/components/LookupKanjiPanel.svelte';
+    import { getMediaDropdownOptions } from '$lib/mediaDropdownOptions.js';
 
     const TABS = ['words', 'sentences', 'names', 'frequent'];
 
@@ -48,7 +50,7 @@
     let searchQuery = $state('');
     let words = $state([]);
     let lookupCounts = $state({});
-    let mediaOptions = $state([{ value: '', label: 'All media' }]);
+    let mediaOptions = $state(/** @type {Array<{ value: string, label: string, color?: string, icon?: string }>} */ ([{ value: '', label: 'All media' }]));
     let tagColors = $state({});
     let customTags = $state(/** @type {Array<{ id: number, name: string, color: string }>} */ ([]));
     let tagFilter = $state(/** @type {number | null} */ (null));
@@ -147,12 +149,7 @@
     });
 
     async function loadMediaOptions() {
-        const db = await getDb();
-        const rows = await db.select('SELECT id, title FROM media ORDER BY title');
-        mediaOptions = [
-            { value: '', label: 'All media' },
-            ...rows.map((m) => ({ value: String(m.id), label: m.title })),
-        ];
+        mediaOptions = await getMediaDropdownOptions();
     }
 
     async function loadTagColors() {
@@ -537,10 +534,15 @@
         loadCustomTags();
     });
 
-    const statusOptions = [
+    let statusOptions = $derived([
         { value: '', label: 'All statuses' },
-        ...STATUS_LEVELS.map((s, i) => ({ value: String(i), label: s.label })),
-    ];
+        ...resolveStatusLevels(settings).map((level, i) => ({
+            value: String(i),
+            label: level.label,
+            color: level.color,
+            marker: String(i),
+        })),
+    ]);
 
     const sortOptions = [
         { value: 'date', label: 'Date mined' },
@@ -550,7 +552,11 @@
 
     let customTagOptions = $derived([
         { value: '', label: 'All custom tags' },
-        ...customTags.map((tag) => ({ value: String(tag.id), label: `#${tag.name}` })),
+        ...customTags.map((tag) => ({
+            value: String(tag.id),
+            label: `#${tag.name}`,
+            color: tag.color,
+        })),
     ]);
 
     let statusMenuWordId = $state(null);
@@ -744,16 +750,16 @@
             : frequentWords
     );
 
-    function handleMediaFilterChange(e) {
-        mediaFilter = e.target.value ? Number(e.target.value) : null;
+    function handleMediaFilterChange(value) {
+        mediaFilter = value ? Number(value) : null;
     }
 
-    function handleStatusFilterChange(e) {
-        statusFilter = e.target.value ? Number(e.target.value) : null;
+    function handleStatusFilterChange(value) {
+        statusFilter = value ? Number(value) : null;
     }
 
-    function handleTagFilterChange(e) {
-        tagFilter = e.target.value ? Number(e.target.value) : null;
+    function handleTagFilterChange(value) {
+        tagFilter = value ? Number(value) : null;
     }
 
     function handleSortChange(e) {
@@ -934,28 +940,39 @@
     <div class="dict-header">
         <ActionButton icon={ICONS.back} variant="primary" size="small" onAction={() => history.back()} />
         <h1>Dictionary</h1>
+        <div class="dict-header-filters">
+            <DropdownSelect
+                options={mediaOptions}
+                value={mediaFilter !== null ? String(mediaFilter) : ''}
+                label="Media filter"
+                searchable
+                searchPlaceholder="Search media…"
+                onChange={handleMediaFilterChange}
+            />
+            {#if activeTab === 'words'}
+                <DropdownSelect
+                    options={statusOptions}
+                    value={statusFilter === null ? '' : String(statusFilter)}
+                    label="Word status filter"
+                    onChange={handleStatusFilterChange}
+                />
+                {#if customTags.length > 0}
+                    <DropdownSelect
+                        options={customTagOptions}
+                        value={tagFilter === null ? '' : String(tagFilter)}
+                        label="Custom tag filter"
+                        searchable
+                        searchPlaceholder="Search tags…"
+                        onChange={handleTagFilterChange}
+                    />
+                {/if}
+            {/if}
+        </div>
     </div>
 
     <div class="dict-toolbar">
         <input class="modal-input" placeholder="Search words, definitions, or sentences" bind:value={searchQuery} />
-        <SelectInput
-            options={mediaOptions}
-            value={mediaFilter ? String(mediaFilter) : ''}
-            on:change={handleMediaFilterChange}
-        />
         {#if activeTab === 'words'}
-            <SelectInput
-                options={statusOptions}
-                value={statusFilter === null ? '' : String(statusFilter)}
-                on:change={handleStatusFilterChange}
-            />
-            {#if customTags.length > 0}
-                <SelectInput
-                    options={customTagOptions}
-                    value={tagFilter === null ? '' : String(tagFilter)}
-                    on:change={handleTagFilterChange}
-                />
-            {/if}
             <div class="sort-control">
                 <span class="sort-icon">{@html ICONS.sort}</span>
                 <SelectInput
@@ -1569,10 +1586,18 @@
 
     .dict-header {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 1rem;
         margin-bottom: 1.5rem;
         flex-shrink: 0;
+    }
+
+    .dict-header-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.6rem;
     }
 
     .dict-header h1 {

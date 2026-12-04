@@ -1,10 +1,15 @@
 <script>
     import { portal } from '$lib/actions/portal.js';
+    import { ICONS } from '$lib/icons.js';
 
+    /** @typedef {{ x: number, y: number, levels: Array<{ label: string, color: string }>, current: number, onSelect: (status: number) => void, onClose: () => void }} StatusMenuProps */
+
+    /** @type {StatusMenuProps} */
     let { x, y, levels, current, onSelect, onClose } = $props();
 
-    let menuEl = $state(null);
-    let style = $state(`left: ${x}px; top: ${y}px;`);
+    let menuEl = $state(/** @type {HTMLDivElement | null} */ (null));
+    let style = $state('');
+    let activeIndex = $state(0);
 
     // Clamp into the viewport once we know the menu's real size — the
     // initial x/y is just "next to the status bar" and can overflow the
@@ -26,15 +31,41 @@
         style = `left: ${left}px; top: ${top}px;`;
     });
 
+    $effect(() => {
+        const selectedIndex = current;
+        activeIndex = current;
+        if (menuEl) {
+            queueMicrotask(() => menuEl?.querySelectorAll('button')[selectedIndex]?.focus());
+        }
+    });
+
+    /** @param {PointerEvent} e */
     function handlePointerDown(e) {
-        if (e.target?.closest?.('[data-status-toggle]')) return;
-        if (menuEl && !menuEl.contains(e.target)) {
+        const target = /** @type {Element | null} */ (e.target);
+        if (target?.closest('[data-status-toggle]')) return;
+        if (menuEl && target && !menuEl.contains(target)) {
             onClose();
         }
     }
 
+    /** @param {KeyboardEvent} e */
     function handleKeydown(e) {
-        if (e.key === 'Escape') onClose();
+        if (e.key === 'Escape') {
+            onClose();
+            return;
+        }
+
+        const items = menuEl?.querySelectorAll('button');
+        if (!items?.length) return;
+
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            if (e.key === 'Home') activeIndex = 0;
+            else if (e.key === 'End') activeIndex = items.length - 1;
+            else if (e.key === 'ArrowDown') activeIndex = (activeIndex + 1) % items.length;
+            else activeIndex = (activeIndex - 1 + items.length) % items.length;
+            items[activeIndex]?.focus();
+        }
     }
 </script>
 
@@ -52,6 +83,9 @@
         >
             <span class="status-dot" style={`--dot-color: ${level.color}`}>{i}</span>
             {level.label}
+            {#if i === current}
+                <span class="status-menu-check" aria-hidden="true">{@html ICONS.check}</span>
+            {/if}
         </button>
     {/each}
 </div>
@@ -87,6 +121,11 @@
         transition: background 0.12s ease;
     }
 
+    .status-menu-item:focus-visible {
+        outline: 2px solid var(--theme-primary, #36b7bd);
+        outline-offset: -2px;
+    }
+
     .status-menu-item:hover {
         background: color-mix(in srgb, var(--theme-primary, #36b7bd) 15%, transparent);
     }
@@ -109,5 +148,12 @@
         font-weight: 800;
         color: black;
         text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+    }
+
+    .status-menu-check {
+        margin-left: auto;
+        color: var(--theme-primary, #36b7bd);
+        font-family: "Symbols Nerd Font";
+        font-size: 0.8rem;
     }
 </style>
