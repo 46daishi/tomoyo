@@ -154,8 +154,7 @@
 
 <div class="tag-manager">
     <p class="tag-manager-hint">
-        Custom tags are separate from media tags. Use them to group words in the dictionary
-        and to build review sets. Drag tags to change their order.
+        Custom tags can be appended to mined words alongside media tags.
     </p>
 
     <div class="tag-create-row">
