@@ -156,6 +156,7 @@ export async function getReadingStats({ mediaId = null, range = allTimeRange() }
             COUNT(DISTINCT date(started_at, 'unixepoch', 'localtime')) as days_read
          FROM sessions
          WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
            AND ($2 IS NULL OR started_at >= $2)
            AND started_at <= $3`,
         [mediaId, range.start, range.end]
@@ -189,6 +190,7 @@ export async function getWordsMinedCount({ mediaId = null, range = allTimeRange(
         `SELECT COUNT(DISTINCT ws.word_id) as count
          FROM word_sentences ws
          WHERE ($1 IS NULL OR ws.media_id = $1)
+           AND ($1 IS NOT NULL OR ws.media_id IS NULL OR ws.media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
            AND ($2 IS NULL OR ws.created_at >= $2)
            AND ws.created_at <= $3`,
         [mediaId, range.start, range.end]
@@ -215,6 +217,7 @@ export async function getSessionHighlights({ mediaId = null, range = allTimeRang
         FROM sessions s
         LEFT JOIN media m ON m.id = s.media_id
         WHERE ($1 IS NULL OR s.media_id = $1)
+          AND ($1 IS NOT NULL OR s.media_id IS NULL OR s.media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
           AND ($2 IS NULL OR s.started_at >= $2)
           AND s.started_at <= $3
     `;
@@ -264,6 +267,7 @@ export async function getReadingStreak(mediaId = null, range = allTimeRange()) {
         `SELECT DISTINCT date(started_at, 'unixepoch', 'localtime') as day
          FROM sessions
          WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
            AND ($2 IS NULL OR started_at >= $2)
            AND started_at <= $3
          ORDER BY day DESC`,
@@ -312,7 +316,9 @@ export async function getMojiActivityByDay(mediaId = null, weeks = 52) {
     const db = await getDb();
     const rows = await db.select(
         `SELECT date(started_at, 'unixepoch', 'localtime') as day, SUM(moji_read) as moji
-         FROM sessions WHERE $1 IS NULL OR media_id = $1
+         FROM sessions
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
          GROUP BY day ORDER BY day DESC LIMIT $2`,
         [mediaId, weeks * 7]
     );
@@ -327,7 +333,9 @@ export async function getActivityYears(mediaId = null) {
     const db = await getDb();
     const rows = await db.select(
         `SELECT strftime('%Y', started_at, 'unixepoch', 'localtime') as year
-         FROM sessions WHERE $1 IS NULL OR media_id = $1
+         FROM sessions
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
          GROUP BY year ORDER BY year DESC`,
         [mediaId]
     );
@@ -346,6 +354,7 @@ export async function getMojiActivityByYear(mediaId = null, year = new Date().ge
         `SELECT date(started_at, 'unixepoch', 'localtime') as day, SUM(moji_read) as moji
          FROM sessions
          WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
            AND date(started_at, 'unixepoch', 'localtime') >= $2
            AND date(started_at, 'unixepoch', 'localtime') < $3
          GROUP BY day ORDER BY day ASC`,
@@ -362,18 +371,22 @@ export async function getProfileStats() {
     const db = await getDb();
     const [row] = await db.select(
         `SELECT
-            (SELECT COUNT(*) FROM media) as media_count,
+            (SELECT COUNT(*) FROM media WHERE stats_excluded = 0) as media_count,
             (SELECT MIN(ts) FROM (
-                SELECT MIN(created_at) as ts FROM media
+                SELECT MIN(created_at) as ts FROM media WHERE stats_excluded = 0
                 UNION ALL
-                SELECT MIN(started_at) as ts FROM sessions
+                SELECT MIN(s.started_at) as ts FROM sessions s
+                WHERE s.media_id IS NULL OR s.media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1)
                 UNION ALL
-                SELECT MIN(created_at) as ts FROM word_sentences
+                SELECT MIN(ws.created_at) as ts FROM word_sentences ws
+                WHERE ws.media_id IS NULL OR ws.media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1)
                 UNION ALL
-                SELECT MIN(read_at) as ts FROM sentence_read_events
+                SELECT MIN(sre.read_at) as ts FROM sentence_read_events sre
+                WHERE sre.media_id IS NULL OR sre.media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1)
             )) as first_used,
             (SELECT COUNT(*) FROM words) as word_count,
-            (SELECT COUNT(DISTINCT sentence_text) FROM word_sentences) as sentence_count`
+            (SELECT COUNT(DISTINCT ws.sentence_text) FROM word_sentences ws
+             WHERE ws.media_id IS NULL OR ws.media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1)) as sentence_count`
     );
     return {
         mediaCount: row.media_count ?? 0,
@@ -394,7 +407,9 @@ export async function getWordsMinedByDay(mediaId = null, days = 30) {
     const rows = await db.select(
         `SELECT date(created_at, 'unixepoch', 'localtime') as day, COUNT(*) as count
          FROM word_sentences
-         WHERE ($1 IS NULL OR media_id = $1) AND created_at >= $2
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
+           AND created_at >= $2
          GROUP BY day ORDER BY day ASC`,
         [mediaId, cutoff]
     );
@@ -422,7 +437,34 @@ export async function getWordStatusCounts(mediaId = null) {
          FROM words w
          LEFT JOIN word_tags wt ON wt.word_id = w.id
          LEFT JOIN word_sentences ws ON ws.word_id = w.id
-         WHERE $1 IS NULL OR wt.media_id = $1 OR ws.media_id = $1
+         WHERE (
+             $1 IS NOT NULL AND (wt.media_id = $1 OR ws.media_id = $1)
+         ) OR (
+             $1 IS NULL AND (
+                 (
+                     NOT EXISTS (
+                         SELECT 1 FROM word_tags excluded_wt
+                         JOIN media excluded_m ON excluded_m.id = excluded_wt.media_id
+                         WHERE excluded_wt.word_id = w.id AND excluded_m.stats_excluded = 1
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM word_sentences excluded_ws
+                         JOIN media excluded_m ON excluded_m.id = excluded_ws.media_id
+                         WHERE excluded_ws.word_id = w.id AND excluded_m.stats_excluded = 1
+                     )
+                 )
+                 OR EXISTS (
+                     SELECT 1 FROM word_tags included_wt
+                     JOIN media included_m ON included_m.id = included_wt.media_id
+                     WHERE included_wt.word_id = w.id AND included_m.stats_excluded = 0
+                 )
+                 OR EXISTS (
+                     SELECT 1 FROM word_sentences included_ws
+                     JOIN media included_m ON included_m.id = included_ws.media_id
+                     WHERE included_ws.word_id = w.id AND included_m.stats_excluded = 0
+                 )
+             )
+         )
          GROUP BY w.status`,
         [mediaId]
     );
@@ -439,7 +481,10 @@ export async function getDailyMoji(mediaId = null, days = 30) {    const db = aw
         `SELECT date(started_at, 'unixepoch', 'localtime') as day,
                 SUM(moji_read) as moji,
                 SUM(COALESCE(ended_at, last_updated_at) - started_at) as seconds
-         FROM sessions WHERE ($1 IS NULL OR media_id = $1) AND started_at >= $2
+         FROM sessions
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
+           AND started_at >= $2
          GROUP BY day ORDER BY day ASC`,
         [mediaId, cutoff]
     );
@@ -465,7 +510,10 @@ export async function getMonthlyMoji(mediaId = null, months = 12) {
         `SELECT strftime('%Y-%m', started_at, 'unixepoch', 'localtime') as month,
                 SUM(moji_read) as moji,
                 SUM(COALESCE(ended_at, last_updated_at) - started_at) as seconds
-         FROM sessions WHERE ($1 IS NULL OR media_id = $1) AND started_at >= $2
+         FROM sessions
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
+           AND started_at >= $2
          GROUP BY month ORDER BY month ASC`,
         [mediaId, cutoff]
     );
@@ -498,7 +546,9 @@ export async function getVocabularyGrowth(mediaId = null, days = 365) {
     const rows = await db.select(
         `SELECT date(created_at, 'unixepoch', 'localtime') as day, COUNT(*) as count
          FROM word_sentences
-         WHERE ($1 IS NULL OR media_id = $1) AND created_at >= $2
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
+           AND created_at >= $2
          GROUP BY day ORDER BY day ASC`,
         [mediaId, cutoff]
     );
@@ -530,7 +580,9 @@ export async function getReviewActivityByDay(mediaId = null, days = 30) {
     const rows = await db.select(
         `SELECT date(reviewed_at, 'unixepoch', 'localtime') as day, COUNT(*) as count
          FROM review_log
-         WHERE ($1 IS NULL OR media_id = $1) AND reviewed_at >= $2
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
+           AND reviewed_at >= $2
          GROUP BY day ORDER BY day ASC`,
         [mediaId, cutoff]
     );
@@ -562,6 +614,7 @@ export async function getMediaBreakdown(range = allTimeRange()) {
          LEFT JOIN sessions s ON s.media_id = m.id
              AND ($1 IS NULL OR s.started_at >= $1)
              AND s.started_at <= $2
+         WHERE m.stats_excluded = 0
          GROUP BY m.id
          HAVING COUNT(s.id) > 0
          ORDER BY total_seconds DESC

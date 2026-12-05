@@ -17,6 +17,7 @@
     let coverPath = $state(/** @type {string | null} */ (null));
     let vndbId = $state('');
     let excludeJiten = $state(false);
+    let excludeStats = $state(false);
     let activeTab = $state(/** @type {'manual' | 'import'} */ ('manual'));
     let importQuery = $state('');
     // True once an import has filled the form: shows the confirmation
@@ -52,6 +53,7 @@
                 coverPath = media.cover_path;
                 vndbId = media.vndb_id != null ? String(media.vndb_id) : '';
                 excludeJiten = (media.jiten_excluded ?? 0) !== 0;
+                excludeStats = (media.stats_excluded ?? 0) !== 0;
             } else {
                 title = '';
                 tag = '';
@@ -61,6 +63,7 @@
                 coverPath = null;
                 vndbId = '';
                 excludeJiten = false;
+                excludeStats = false;
             }
         }
     });
@@ -237,13 +240,13 @@
 
             if (media) {
                 await db.execute(
-                    'UPDATE media SET title = $1, tag = $2, status = $3, color = $4, cover_path = $5, vndb_id = $6, jiten_excluded = $7, media_type = $8, updated_at = unixepoch() WHERE id = $9',
-                    [finalTitle, tag || null, status, color, finalCover, finalId, excludeJiten ? 1 : 0, mediaType, media.id]
+                    'UPDATE media SET title = $1, tag = $2, status = $3, color = $4, cover_path = $5, vndb_id = $6, jiten_excluded = $7, stats_excluded = $8, media_type = $9, updated_at = unixepoch() WHERE id = $10',
+                    [finalTitle, tag || null, status, color, finalCover, finalId, excludeJiten ? 1 : 0, excludeStats ? 1 : 0, mediaType, media.id]
                 );
             } else {
                 await db.execute(
-                    'INSERT INTO media (title, tag, status, color, cover_path, vndb_id, jiten_excluded, media_type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-                    [finalTitle, tag || null, status, color, finalCover, finalId, excludeJiten ? 1 : 0, mediaType]
+                    'INSERT INTO media (title, tag, status, color, cover_path, vndb_id, jiten_excluded, stats_excluded, media_type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+                    [finalTitle, tag || null, status, color, finalCover, finalId, excludeJiten ? 1 : 0, excludeStats ? 1 : 0, mediaType]
                 );
             }
             show = false;
@@ -395,6 +398,13 @@
                     <span class="exclude-label">Exclude from Jiten</span>
                     <span class="switch">
                         <input type="checkbox" bind:checked={excludeJiten} />
+                        <span class="switch-track"></span>
+                    </span>
+                </label>
+                <label class="exclude-row" class:on={excludeStats}>
+                    <span class="exclude-label">Exclude from statistics</span>
+                    <span class="switch">
+                        <input type="checkbox" bind:checked={excludeStats} />
                         <span class="switch-track"></span>
                     </span>
                 </label>

@@ -557,6 +557,11 @@
         color: var(--text-muted);
     }
 
+    .profile-eyebrow.media-name,
+    .profile-eyebrow.media-count {
+        font-size: 1rem;
+    }
+
     .profile-eyebrow.media-name {
         font-weight: 700;
     }

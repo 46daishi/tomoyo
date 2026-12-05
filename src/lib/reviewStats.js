@@ -50,7 +50,8 @@ export async function getReviewStats(mediaId = null) {
     const countRows = await db.select(
         `SELECT review_type, COUNT(*) as count
          FROM review_log
-         WHERE $1 IS NULL OR media_id = $1
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
          GROUP BY review_type`,
         [mediaId]
     );
@@ -60,7 +61,8 @@ export async function getReviewStats(mediaId = null) {
     const timeRows = await db.select(
         `SELECT session_type, SUM(COALESCE(ended_at, last_updated_at) - started_at) as seconds
          FROM review_sessions
-         WHERE $1 IS NULL OR media_id = $1
+         WHERE ($1 IS NULL OR media_id = $1)
+           AND ($1 IS NOT NULL OR media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1))
          GROUP BY session_type`,
         [mediaId]
     );
@@ -71,7 +73,9 @@ export async function getReviewStats(mediaId = null) {
     // media-scoped, so mediaId is deliberately not applied here.
     const dayRows = await db.select(
         `SELECT DISTINCT date(reviewed_at, 'unixepoch', 'localtime') as day
-         FROM review_log ORDER BY day DESC`
+         FROM review_log
+         WHERE media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1)
+         ORDER BY day DESC`
     );
     const days = dayRows.map((r) => r.day);
     const { currentStreak, longestStreak } = computeStreaks(days);
@@ -146,6 +150,7 @@ export async function getReviewActivityByDay(weeks = 52) {
         `SELECT date(reviewed_at, 'unixepoch', 'localtime') as day,
                 COUNT(*) as count
          FROM review_log
+         WHERE media_id IS NULL OR media_id NOT IN (SELECT id FROM media WHERE stats_excluded = 1)
          GROUP BY day
          ORDER BY day DESC
          LIMIT $1`,

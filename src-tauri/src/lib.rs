@@ -157,6 +157,12 @@ pub fn run() {
             sql: include_str!("../migrations/0021_custom_tags.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 22,
+            description: "stats_excluded",
+            sql: include_str!("../migrations/0022_stats_excluded.sql"),
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
