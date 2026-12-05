@@ -33,6 +33,7 @@ As you mine words they'll start being underlined with their level; click on the 
 - Track vocabulary coverage for a particular media
 - Flashcard review system (non-SRS) for both words and sentences. Review based on word status or media entry
 - Mine words together with sentences they appeared in. Words can be mined multiple times to save more sentences containing it
+- View kanji information
 - Works offline
 - Sub-dictionaries for each media entry
 - Export your reading stats as an image
@@ -46,7 +47,7 @@ As you mine words they'll start being underlined with their level; click on the 
 - Several themes to choose from
 - Text normalization
 - Identify conjugation and other grammar forms
-- Attach images to words
+- Attach images and custom tags to words
 - Custom name dictionary
 - Vocabulary frequency labels
 
@@ -79,6 +80,7 @@ A: Either create a GH issue or post about it in the **#tomoyo** channel on my [D
 - [JL](https://github.com/rampaa/JL): direct inspiration for the lookup mechanism
 - [LingQ](https://www.lingq.com/en/): inspiration for learning philosophy and the word level system
 - [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project): dictionary used in the look-ups
+- [KANJIDIC2](https://www.edrdg.org/kanjidic/kanjd2index_legacy.html): kanji information 
 - [Jiten](https://github.com/Sirush/Jiten): visual novel word frequency data and API for fetching certain media stats
 - [VNDB](https://vndb.org/): used as a data source for importing and VN stats
 - [絆 Kizuna](https://kizuna-texthooker-ui.app/): inspiration for tracking Japanese immersion
