@@ -68,7 +68,7 @@ A: No setting for it currently; use something like Magpie/PowerToys or similar f
 A: No, and likely never will be. Japanese only.
 
 **Q: Will there be an option to read e-books in the app?**  
-A: This is planned by the end of 2026 in v1.6.0!
+A: This is planned by the end of 2026 in v1.7.0!
 
 **Q: How do I look up only a part of a phrase instead of the longest match?**  
 A: Use the cycle function (Shift hotkey by default).
