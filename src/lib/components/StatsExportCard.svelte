@@ -407,6 +407,12 @@
         z-index: 2;
     }
 
+    .stats-poster:not(.has-banner) .poster-accent {
+        top: -34px;
+        left: -52px;
+        right: -52px;
+    }
+
     /* When a banner is present, anchor the accent strip to where the banner
        ends (bottom of the header shell minus the banner's bottom offset)
        instead of the top of the poster. */
