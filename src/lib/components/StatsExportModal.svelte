@@ -91,6 +91,18 @@
             if (destroyed) return;
 
             const backgroundColor = data.theme.background;
+
+            // WebKit can serialise the poster into the SVG foreignObject used
+            // for canvas capture before embedded images (blob/data URLs) are
+            // fully decoded, which yields a blank capture. Do a throwaway
+            // first render and keep the second result.
+            await toCanvas(cardEl, {
+                pixelRatio: 2,
+                backgroundColor,
+                fontEmbedCSS,
+            });
+            if (destroyed) return;
+
             const canvas = await toCanvas(cardEl, {
                 pixelRatio: 2,
                 backgroundColor,

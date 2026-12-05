@@ -1,4 +1,4 @@
-import { getDb } from '$lib/db.js';
+import { getDb, loadImageSrc } from '$lib/db.js';
 import { readFile } from '@tauri-apps/plugin-fs';
 import { loadSettings } from '$lib/settings.js';
 import { STATUS_LEVELS, statusLevelColor } from '$lib/constants.js';
@@ -73,7 +73,7 @@ function periodRangeLabel(range, firstRead, lastRead) {
 }
 
 /** Longest side (CSS px x2 for the 2x capture) each kind of image is drawn at. */
-const IMAGE_SIDE = { avatar: 160, banner: 1600, cover: 140, hero: 400, logo: 64 };
+const IMAGE_SIDE = { avatar: 160, banner: 1600, cover: 140, hero: 800, logo: 64 };
 /** @type {Record<string, string>} */
 const IMAGE_MIME_TYPES = {
     png: 'image/png',
@@ -181,29 +181,71 @@ async function dataUrlToObjectUrl(dataUrl) {
  * @returns {Promise<string | null>} object URL owned by the export data
  */
 async function localImageToObjectUrl(path, maxSide) {
+    // Remote or already-materialised sources (older records, imports) can't
+    // be read as files; let the image loader handle them.
+    if (/^(https?:|data:|blob:)/i.test(path)) {
+        const dataUrl = await toDataUrl(path, maxSide);
+        return dataUrl ? dataUrlToObjectUrl(dataUrl) : null;
+    }
+
     const ext = path.split('.').pop()?.toLowerCase() ?? '';
     const mime = IMAGE_MIME_TYPES[ext] ?? 'image/png';
 
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
         /** @type {string | null} */
         let objectUrl = null;
+        let keepObjectUrl = false;
         try {
             const bytes = await readFile(path);
             objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
             const img = await loadImageElement(objectUrl);
             const dataUrl = reencodeImage(img, mime, maxSide, path);
-            if (dataUrl) return await dataUrlToObjectUrl(dataUrl);
+            if (dataUrl) {
+                try {
+                    return await dataUrlToObjectUrl(dataUrl);
+                } catch (err) {
+                    // Re-encoding produced a data URL but converting it back to a
+                    // blob failed; the decoded blob we already have is a valid
+                    // source, so fall back to it instead of dropping the image.
+                    console.warn('[stats export] data url conversion failed, keeping decoded blob:', path, err);
+                }
+            }
+
+            // Canvas re-encoding can fail on unusual image formats; the
+            // original blob still renders, so keep it rather than dropping
+            // the image from the export.
+            keepObjectUrl = true;
+            return objectUrl;
         } catch (err) {
-            if (attempt === 1) {
+            if (attempt === 2) {
                 console.warn('[stats export] local image could not be read:', path, err);
             }
         } finally {
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
+            if (objectUrl && !keepObjectUrl) URL.revokeObjectURL(objectUrl);
         }
 
-        if (attempt === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 100));
+        if (attempt < 2) {
+            // Back off a little between attempts: the first read of a fresh
+            // export can hit a slow/initialising path where a short retry is
+            // enough, but a longer one is more forgiving for cold starts.
+            await new Promise((resolve) => setTimeout(resolve, 250));
         }
+    }
+
+    // The statistics page has usually already loaded the same image. If the
+    // direct file read failed, reuse that decoded blob rather than leaving
+    // the export with a placeholder.
+    try {
+        const cachedUrl = await loadImageSrc(path);
+        if (cachedUrl) {
+            const dataUrl = await toDataUrl(cachedUrl, maxSide);
+            if (dataUrl) return await dataUrlToObjectUrl(dataUrl);
+
+            const response = await fetch(cachedUrl);
+            if (response.ok) return URL.createObjectURL(await response.blob());
+        }
+    } catch (err) {
+        console.warn('[stats export] cached image fallback failed:', path, err);
     }
 
     return null;

@@ -5,6 +5,7 @@
     import MultiSelectInput from './MultiSelectInput.svelte';
     import AppImage from '$lib/components/AppImage.svelte';
     import CustomTagsSettings from '$lib/components/CustomTagsSettings.svelte';
+    import { ICONS } from '$lib/icons.js';
     import { statusLevelColor } from '$lib/constants.js';
 
     let { option, settings = $bindable(), onChange, onAction } = $props();
@@ -12,6 +13,11 @@
     function displayValue(val) {
         if (option.percent) return `${Math.round(val * 100)}%`;
         return `${val}${option.unit ?? ''}`;
+    }
+
+    /** @param {{ imageVariant?: string }} opt */
+    function imageLabel(opt) {
+        return opt.imageVariant === 'banner' ? 'profile banner' : 'profile picture';
     }
 
     /**
@@ -114,18 +120,34 @@
                 {/each}
             </div>
         {:else if option.type === 'image'}
-            <button
-                class="profile-picker"
-                class:banner-picker={option.imageVariant === 'banner'}
-                title={`Choose a ${option.imageVariant === 'banner' ? 'profile banner' : 'profile picture'}`}
-                onclick={() => onAction(option.imageVariant === 'banner' ? 'pick_profile_banner' : 'pick_profile_picture')}
-            >
+            <div class="image-setting">
+                <button
+                    class="profile-picker"
+                    type="button"
+                    class:banner-picker={option.imageVariant === 'banner'}
+                    class:has-image={!!settings[option.key]}
+                    aria-label={`${settings[option.key] ? 'Change' : 'Choose a'} ${imageLabel(option)}`}
+                    title={`${settings[option.key] ? 'Change' : 'Choose a'} ${imageLabel(option)}`}
+                    onclick={() => onAction(option.imageVariant === 'banner' ? 'pick_profile_banner' : 'pick_profile_picture')}
+                >
+                    {#if settings[option.key]}
+                        <AppImage path={settings[option.key]} alt="" />
+                    {:else}
+                        <span>{option.imageVariant === 'banner' ? '+ Banner' : '+ Picture'}</span>
+                    {/if}
+                </button>
                 {#if settings[option.key]}
-                    <AppImage path={settings[option.key]} alt="" />
-                {:else}
-                    <span>{option.imageVariant === 'banner' ? '+ Banner' : '+ Picture'}</span>
+                    <button
+                        class="image-clear"
+                        type="button"
+                        aria-label={`Remove ${imageLabel(option)}`}
+                        title={`Remove ${imageLabel(option)}`}
+                        onclick={() => onChange(option.key, '')}
+                    >
+                        {@html ICONS.close}
+                    </button>
                 {/if}
-            </button>
+            </div>
         {:else if option.type === 'multi_select'}
             <MultiSelectInput
                 options={multiSelectOptions()}
@@ -225,16 +247,63 @@
         color: var(--theme-primary, #36b7bd);
     }
 
+    .profile-picker:focus-visible {
+        outline: 2px solid color-mix(in srgb, var(--theme-primary, #36b7bd) 60%, transparent);
+        outline-offset: 2px;
+    }
+
+    .image-setting {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-width: 0;
+    }
+
     .profile-picker.banner-picker {
         width: 220px;
-        height: 72px;
+        max-width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 7;
         border-radius: 10px;
+        flex-shrink: 1;
+    }
+
+    .profile-picker.has-image {
+        border-style: solid;
     }
 
     .profile-picker :global(img) {
         width: 100%;
         height: 100%;
         object-fit: cover;
+    }
+
+    .image-clear {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 1px solid var(--theme-border, #404040);
+        border-radius: 8px;
+        background: none;
+        color: var(--theme-textSecondary, #b3b3b3);
+        font-family: "Symbols Nerd Font";
+        font-size: 0.8rem;
+        line-height: 1;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .image-clear:hover {
+        border-color: var(--theme-primary, #36b7bd);
+        color: var(--theme-primary, #36b7bd);
+    }
+
+    .image-clear:focus-visible {
+        outline: 2px solid color-mix(in srgb, var(--theme-primary, #36b7bd) 60%, transparent);
+        outline-offset: 2px;
     }
 
     .settings-number-input {

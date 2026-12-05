@@ -970,9 +970,15 @@
     }
 
     .profile-card {
+        --profile-card-bg: color-mix(in srgb, var(--theme-surface, #2d2d2d) 70%, #000);
         display: flex;
         flex-direction: column;
         padding: 1.1rem 1.5rem;
+        background: var(--profile-card-bg);
+    }
+
+    :global(html[data-theme-mode="light"]) .profile-card {
+        --profile-card-bg: var(--theme-surface, #ffffff);
     }
 
     .profile-card.has-banner {
@@ -983,9 +989,14 @@
     .profile-banner {
         position: absolute;
         inset: 0 0 auto;
-        height: 124px;
+        height: 140px;
         overflow: hidden;
         pointer-events: none;
+        background: var(--profile-card-bg);
+    }
+
+    .profile-card.has-banner .profile-frame {
+        padding-top: 40px;
     }
 
     .profile-banner::after {
@@ -994,9 +1005,20 @@
         content: "";
         background: linear-gradient(
             to bottom,
-            rgba(0, 0, 0, 0.12) 0%,
-            color-mix(in srgb, var(--theme-surface, #2d2d2d) 30%, transparent) 55%,
-            color-mix(in srgb, var(--theme-surface, #2d2d2d) 70%, #000) 100%
+            rgba(0, 0, 0, 0.14) 0%,
+            transparent 32%,
+            color-mix(in srgb, var(--profile-card-bg) 28%, transparent) 68%,
+            var(--profile-card-bg) 100%
+        );
+    }
+
+    :global(html[data-theme-mode="light"]) .profile-banner::after {
+        background: linear-gradient(
+            to bottom,
+            rgba(255, 255, 255, 0.08) 0%,
+            transparent 30%,
+            color-mix(in srgb, var(--profile-card-bg) 30%, transparent) 68%,
+            var(--profile-card-bg) 100%
         );
     }
 
@@ -1063,6 +1085,7 @@
         border: none;
         background: none;
         border-radius: 50%;
+        box-shadow: 0 0 0 4px var(--profile-card-bg);
         cursor: pointer;
         outline: none;
         transition: opacity 0.15s ease, box-shadow 0.15s ease;
@@ -1073,7 +1096,9 @@
     }
 
     .avatar-btn:focus-visible {
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-primary, #36b7bd) 60%, transparent);
+        box-shadow:
+            0 0 0 4px var(--profile-card-bg),
+            0 0 0 7px color-mix(in srgb, var(--theme-primary, #36b7bd) 60%, transparent);
     }
 
     :global(.avatar) {

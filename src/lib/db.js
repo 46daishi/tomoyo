@@ -53,8 +53,9 @@ const IMAGE_MIME_TYPES = {
     svg: 'image/svg+xml',
 };
 
-// Session cache of loaded images (path -> object URL, or null when the
-// file could not be read, so failures don't retry on every render).
+// Session cache of loaded images (path -> object URL). Failures are *not*
+// cached: a transient read error must not stick for the rest of the session,
+// or the image stays missing until the app is restarted.
 const imageUrlCache = new Map();
 const imageUrlPending = new Map();
 
@@ -93,7 +94,9 @@ export function loadImageSrc(path) {
         })
         .catch((err) => {
             console.warn(`Could not load image: ${path}`, err);
-            imageUrlCache.set(path, null);
+            // Do not memoise failures: a transient error (e.g. a momentarily
+            // unavailable file) should be retried on the next load attempt
+            // instead of permanently hiding the image for this session.
             imageUrlPending.delete(path);
             return null;
         });

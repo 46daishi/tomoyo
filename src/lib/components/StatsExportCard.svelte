@@ -161,11 +161,7 @@
     </div>
 {/snippet}
 
-<div class="stats-poster" style={themeVars(data.themeKey)}>
-    <div
-        class="poster-accent"
-        style="background: linear-gradient(90deg, {data.theme?.primary ?? '#36b7bd'}, {data.theme?.accent ?? '#89b4fa'});"
-    ></div>
+<div class="stats-poster" class:has-banner={!!data.profileBannerUrl} style={themeVars(data.themeKey)}>
     <!-- Header -->
     <div class="poster-header-shell">
         {#if data.profileBannerUrl}
@@ -173,6 +169,10 @@
                 <img src={data.profileBannerUrl} alt="" />
             </div>
         {/if}
+        <div
+            class="poster-accent"
+            style="background: linear-gradient(90deg, {data.theme?.primary ?? '#36b7bd'}, {data.theme?.accent ?? '#89b4fa'});"
+        ></div>
         <header class="poster-head">
             <div class="profile">
                 <div class="profile-avatar">
@@ -187,6 +187,7 @@
                     <span
                         class="profile-eyebrow"
                         class:media-count={data.mode === 'general' && Number(data.profileStats?.mediaCount ?? 0) > 0}
+                        class:media-name={data.mode === 'media'}
                     >{headerSubtitle}</span>
                 </div>
             </div>
@@ -387,6 +388,10 @@
         --text-muted: color-mix(in srgb, var(--theme-text, #f6f6f6) 80%, var(--theme-background, #16161e));
     }
 
+    .stats-poster.has-banner {
+        padding-top: 0;
+    }
+
     /* Light themes give panels/tiles a solid surface in app.css; the
        elements below don't use those classes, so match that surface here. */
     :global(html[data-theme-mode="light"]) .stats-poster {
@@ -402,6 +407,16 @@
         z-index: 2;
     }
 
+    /* When a banner is present, anchor the accent strip to where the banner
+       ends (bottom of the header shell minus the banner's bottom offset)
+       instead of the top of the poster. */
+    .stats-poster.has-banner .poster-accent {
+        top: auto;
+        bottom: 20px;
+        left: -52px;
+        right: -52px;
+    }
+
     .poster-header-shell {
         position: relative;
         z-index: 1;
@@ -409,15 +424,22 @@
         margin-bottom: -20px;
     }
 
+    /* The banner runs behind the header: the shell's top padding gives it
+       room above the avatar, and bottom: 20px ends it at the content edge
+       where the next section starts. */
+    .stats-poster.has-banner .poster-header-shell {
+        padding-top: 150px;
+    }
+
     .poster-banner {
         position: absolute;
-        top: -29px;
+        top: 0;
         left: -52px;
         right: -52px;
-        bottom: 10px;
+        bottom: 20px;
         overflow: hidden;
         pointer-events: none;
-        z-index: 0;
+        background: var(--poster-bg);
     }
 
     .poster-banner img {
@@ -425,6 +447,7 @@
         width: 100%;
         height: 100%;
         object-fit: cover;
+        object-position: center 30%;
     }
 
     .poster-banner::after {
@@ -433,8 +456,9 @@
         content: "";
         background: linear-gradient(
             to bottom,
-            rgba(0, 0, 0, 0.72) 0%,
-            rgba(0, 0, 0, 0.48) 52%,
+            rgba(0, 0, 0, 0.32) 0%,
+            rgba(0, 0, 0, 0.52) 45%,
+            color-mix(in srgb, var(--poster-bg) 72%, transparent) 90%,
             var(--poster-bg) 100%
         );
     }
@@ -442,8 +466,9 @@
     :global(html[data-theme-mode="light"]) .poster-banner::after {
         background: linear-gradient(
             to bottom,
-            rgba(255, 255, 255, 0.76) 0%,
-            rgba(255, 255, 255, 0.5) 52%,
+            rgba(255, 255, 255, 0.45) 0%,
+            rgba(255, 255, 255, 0.65) 45%,
+            color-mix(in srgb, var(--poster-bg) 78%, transparent) 90%,
             var(--poster-bg) 100%
         );
     }
@@ -477,8 +502,8 @@
     }
 
     .profile-avatar {
-        width: 62px;
-        height: 62px;
+        width: 78px;
+        height: 78px;
         flex-shrink: 0;
         border-radius: 50%;
         overflow: hidden;
@@ -513,10 +538,11 @@
 
     .profile-copy h1 {
         margin: 0;
-        font-size: 1.6rem;
+        padding-bottom: 0.08em;
+        font-size: 1.8rem;
         font-weight: 700;
         letter-spacing: -0.02em;
-        line-height: 1.2;
+        line-height: 1.3;
         color: var(--theme-text, #f6f6f6);
         overflow: hidden;
         text-overflow: ellipsis;
@@ -531,6 +557,10 @@
         color: var(--text-muted);
     }
 
+    .profile-eyebrow.media-name {
+        font-weight: 700;
+    }
+
     .profile-eyebrow.media-count {
         color: var(--theme-text, #f6f6f6);
         font-weight: 700;
@@ -542,21 +572,17 @@
         align-items: flex-end;
         gap: 0.15rem;
         flex-shrink: 0;
-        padding: 0.55rem 1.05rem;
-        border: 1px solid var(--card-border);
-        border-radius: 12px;
-        background: var(--card-bg);
     }
 
     .period-label {
-        font-size: 0.98rem;
+        font-size: 1.8rem;
         font-weight: 700;
-        color: var(--theme-text, #f6f6f6);
+        color: var(--theme-primary, #36b7bd);
     }
 
     .period-range {
-        font-size: 0.85rem;
-        font-weight: 500;
+        font-size: 1rem;
+        font-weight: 700;
         color: var(--text-muted);
         font-variant-numeric: tabular-nums;
     }
@@ -591,6 +617,17 @@
         margin: 0;
         color: var(--theme-text, #f6f6f6);
         letter-spacing: -0.01em;
+    }
+
+    .stats-poster .panel-head h2,
+    .stats-poster .session-column-head h2 {
+        font-size: 1.3rem;
+        color: var(--icon-color, #36b7bd);
+    }
+
+    .stats-poster .stat-kicker {
+        font-size: 1.2rem;
+        color: var(--icon-color, #36b7bd);
     }
 
     .panel-icon {
@@ -927,6 +964,7 @@
         height: 100%;
         object-fit: cover;
         display: block;
+        z-index: 1;
     }
 
     .cover-placeholder {
